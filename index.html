@@ -91,7 +91,249 @@
       neonCyan: 0x00f5d4,
       goldEcts: 0xffd166,
       mateGreen: 0x80ed99,
-      glitchRed: 0xff2a55
+      glitchRed: 0xff2a55,
+      boostOrange: 0xff7b00,
+      magnetPurple: 0xc084fc,
+      empBlue: 0x38bdf8
+    };
+
+    // ============================================================================
+    // BIOME / LANDSCHAFTEN JE NACH STRECKENFORTSCHRITT
+    // ============================================================================
+    const BIOMES = [
+      {
+        id: 'campus',
+        minDistance: 0,
+        name: 'SEKTOR 1: DHBW CAMPUS & HOCKENHEIM',
+        shortName: 'DHBW / Hockenheim',
+        skyTop: 0x090f1d,
+        skyHorizon: 0x1d2d44,
+        hill: 0x0f172a,
+        grassA: 0x0f1a15,
+        grassB: 0x15251d,
+        roadA: 0x1e2229,
+        roadB: 0x262b34,
+        accent: 0xe2001a,
+        sceneryPool: ['floodlight', 'banner', 'tree', 'grandstand']
+      },
+      {
+        id: 'blackforest',
+        minDistance: 600,
+        name: 'SEKTOR 2: SCHWARZWALD-BERGPASS',
+        shortName: 'Schwarzwald-Pass',
+        skyTop: 0x1e1136,
+        skyHorizon: 0x8c3518,
+        hill: 0x1b162c,
+        grassA: 0x112418,
+        grassB: 0x183422,
+        roadA: 0x24222c,
+        roadB: 0x2e2b38,
+        accent: 0xf97316,
+        sceneryPool: ['tree', 'rock', 'tree', 'banner']
+      },
+      {
+        id: 'industrial',
+        minDistance: 1300,
+        name: 'SEKTOR 3: INDUSTRIEPARK & PRÜFSTAND',
+        shortName: 'Industriepark',
+        skyTop: 0x111827,
+        skyHorizon: 0x3f4756,
+        hill: 0x1f2937,
+        grassA: 0x1a1c21,
+        grassB: 0x24272d,
+        roadA: 0x262930,
+        roadB: 0x313640,
+        accent: 0xfacc15,
+        sceneryPool: ['gantry', 'factory', 'floodlight', 'barrier_sign']
+      },
+      {
+        id: 'cyber',
+        minDistance: 2100,
+        name: 'SEKTOR 4: AUTONOMOUS PROVING GROUND',
+        shortName: 'Proving Ground',
+        skyTop: 0x040b18,
+        skyHorizon: 0x0e3b4e,
+        hill: 0x071d2c,
+        grassA: 0x071622,
+        grassB: 0x0b2334,
+        roadA: 0x111827,
+        roadB: 0x17243a,
+        accent: 0x00f5d4,
+        sceneryPool: ['neon_pylon', 'radar', 'gantry', 'banner']
+      }
+    ];
+
+    // ============================================================================
+    // WETTER & STRECKENVERHÄLTNISSE
+    // ============================================================================
+    const WEATHER_TYPES = {
+      DRY: {
+        id: 'DRY',
+        label: '☀️ TROCKEN',
+        surfaceLabel: 'GRIP 100%',
+        banner: '☀️ OPTIMALE STRECKE: TROCKENER ASPHALT',
+        color: '#80ed99',
+        gripFactor: 1.0,
+        windDrift: 0
+      },
+      RAIN: {
+        id: 'RAIN',
+        label: '🌧️ REGEN',
+        surfaceLabel: 'NASS (RUTSCHIG)',
+        banner: '🌧️ WETTERUMSCHWUNG: REGEN & NASSE FAHRBAHN!',
+        color: '#38bdf8',
+        gripFactor: 0.58,
+        windDrift: 0
+      },
+      WIND: {
+        id: 'WIND',
+        label: '💨 STURMBÖEN',
+        surfaceLabel: 'SEITENWIND',
+        banner: '💨 ACHTUNG: STARKER SEITENWIND AUF DER STRECKE!',
+        color: '#fbbf24',
+        gripFactor: 0.85,
+        windDrift: 0.42
+      },
+      FOG: {
+        id: 'FOG',
+        label: '🌫️ NEBEL',
+        surfaceLabel: 'SICHT REDUZIERT',
+        banner: '🌫️ DICHTER NEBEL: SICHTWEITE STARK REDUZIERT!',
+        color: '#cbd5e1',
+        gripFactor: 0.9,
+        windDrift: 0
+      },
+      ICE: {
+        id: 'ICE',
+        label: '❄️ GLATTEIS',
+        surfaceLabel: 'EISGLÄTTE!',
+        banner: '❄️ VORSICHT GLATTEIS: MINIMALER GRIP!',
+        color: '#93c5fd',
+        gripFactor: 0.44,
+        windDrift: 0
+      }
+    };
+
+    const ColorUtil = {
+      lerpHex(hexA, hexB, t) {
+        const clamped = Phaser.Math.Clamp(t, 0, 1);
+        const rA = (hexA >> 16) & 0xff;
+        const gA = (hexA >> 8) & 0xff;
+        const bA = hexA & 0xff;
+        const rB = (hexB >> 16) & 0xff;
+        const gB = (hexB >> 8) & 0xff;
+        const bB = hexB & 0xff;
+        const r = Math.round(rA + (rB - rA) * clamped);
+        const g = Math.round(gA + (gB - gA) * clamped);
+        const b = Math.round(bA + (bB - bA) * clamped);
+        return (r << 16) | (g << 8) | b;
+      }
+    };
+
+    // ============================================================================
+    // UPGRADE-SYSTEM & PERSISTENTER SPEICHERSTAND (ECTS-WÄHRUNG)
+    // ============================================================================
+    const UPGRADE_DEFS = [
+      {
+        key: 'kers',
+        icon: '⚡',
+        name: 'KERS & Boost-Steuerung',
+        desc: '+0.7s Turbo-Boost & +10% ECTS-Bonus pro Level',
+        maxLevel: 5,
+        baseCost: 20,
+        stepCost: 20
+      },
+      {
+        key: 'tires',
+        icon: '🛞',
+        name: 'Allwetter-Slicks (Grip)',
+        desc: 'Schneller lenken & weniger Rutschen bei Regen/Eis',
+        maxLevel: 5,
+        baseCost: 15,
+        stepCost: 18
+      },
+      {
+        key: 'lidar',
+        icon: '📡',
+        name: 'LiDAR KI-Prozessor',
+        desc: '+5% Ladung je Kristall & +1.0s Autopilot-Dauer',
+        maxLevel: 5,
+        baseCost: 25,
+        stepCost: 25
+      },
+      {
+        key: 'chassis',
+        icon: '🛡️',
+        name: 'Carbon-Monocoque',
+        desc: '+1 Start-Leben (Lvl 1,3,5) & Start-Schild (ab Lvl 2)',
+        maxLevel: 5,
+        baseCost: 30,
+        stepCost: 35
+      },
+      {
+        key: 'magnet',
+        icon: '🧲',
+        name: 'Induktions-Magnet',
+        desc: '+1.5s Magnet-Dauer & größerer Sammelradius',
+        maxLevel: 5,
+        baseCost: 15,
+        stepCost: 15
+      },
+      {
+        key: 'emp',
+        icon: '💥',
+        name: 'EMP-Kondensator [E]',
+        desc: '+1 Start-EMP-Ladung zum Zerstören von Gegnern',
+        maxLevel: 3,
+        baseCost: 35,
+        stepCost: 40
+      }
+    ];
+
+    const SaveSystem = {
+      getHighScore() {
+        return parseInt(localStorage.getItem('dhbw_fs_highscore') || '0', 10);
+      },
+      setHighScore(val) {
+        localStorage.setItem('dhbw_fs_highscore', String(Math.floor(val)));
+      },
+      getTotalEcts() {
+        return parseInt(localStorage.getItem('dhbw_fs_total_ects') || '0', 10);
+      },
+      setTotalEcts(val) {
+        localStorage.setItem('dhbw_fs_total_ects', String(Math.max(0, Math.floor(val))));
+      },
+      addEcts(delta) {
+        this.setTotalEcts(this.getTotalEcts() + delta);
+      },
+      getUpgrades() {
+        const defaults = { kers: 0, tires: 0, lidar: 0, chassis: 0, magnet: 0, emp: 0 };
+        try {
+          const raw = localStorage.getItem('dhbw_fs_upgrades');
+          if (!raw) return defaults;
+          return { ...defaults, ...JSON.parse(raw) };
+        } catch (e) {
+          return defaults;
+        }
+      },
+      getUpgradeCost(def, currentLevel) {
+        return def.baseCost + currentLevel * def.stepCost;
+      },
+      buyUpgrade(key) {
+        const def = UPGRADE_DEFS.find((u) => u.key === key);
+        if (!def) return false;
+        const upgrades = this.getUpgrades();
+        const lvl = upgrades[key] || 0;
+        if (lvl >= def.maxLevel) return false;
+        const cost = this.getUpgradeCost(def, lvl);
+        const ects = this.getTotalEcts();
+        if (ects < cost) return false;
+
+        this.setTotalEcts(ects - cost);
+        upgrades[key] = lvl + 1;
+        localStorage.setItem('dhbw_fs_upgrades', JSON.stringify(upgrades));
+        return true;
+      }
     };
 
     // ============================================================================
@@ -208,6 +450,38 @@
       playHit() {
         this.playTone(160, 42, 0.35, 'sawtooth', 0.22);
       }
+
+      playBoost() {
+        this.playTone(260, 960, 0.28, 'sawtooth', 0.12);
+      }
+
+      playEmp() {
+        this.playTone(920, 95, 0.4, 'sawtooth', 0.18);
+        setTimeout(() => this.playTone(420, 120, 0.28, 'sine', 0.16), 40);
+      }
+
+      playMagnet() {
+        this.playTone(520, 780, 0.12, 'sine', 0.11);
+        setTimeout(() => this.playTone(780, 1040, 0.16, 'sine', 0.11), 80);
+      }
+
+      playRepair() {
+        this.playTone(587, 880, 0.14, 'triangle', 0.13);
+        setTimeout(() => this.playTone(880, 1175, 0.2, 'triangle', 0.12), 110);
+      }
+
+      playWeatherAlert() {
+        this.playTone(440, 620, 0.12, 'sine', 0.08);
+      }
+
+      playUpgrade() {
+        this.playTone(523, 784, 0.1, 'triangle', 0.14);
+        setTimeout(() => this.playTone(784, 1046, 0.18, 'triangle', 0.14), 85);
+      }
+
+      playError() {
+        this.playTone(180, 120, 0.14, 'square', 0.08);
+      }
     }
 
     const soundEngine = new SoundEngine();
@@ -270,8 +544,8 @@
 
       create() {
         // Highscore & Gesamt-ECTS aus localStorage laden
-        const highScore = parseInt(localStorage.getItem('dhbw_fs_highscore') || '0', 10);
-        const totalEcts = parseInt(localStorage.getItem('dhbw_fs_total_ects') || '0', 10);
+        const highScore = SaveSystem.getHighScore();
+        const totalEcts = SaveSystem.getTotalEcts();
 
         this.bgScroll = 0;
         this.bgGraphics = this.add.graphics();
@@ -280,9 +554,9 @@
         // DHBW Badge oben
         const badgeBg = this.add.graphics();
         badgeBg.fillStyle(COLORS.dhbwRed, 1);
-        badgeBg.fillRoundedRect(GAME_CONFIG.width / 2 - 150, 28, 300, 34, 6);
+        badgeBg.fillRoundedRect(GAME_CONFIG.width / 2 - 150, 24, 300, 32, 6);
 
-        this.add.text(GAME_CONFIG.width / 2, 45, 'DHBW FORMULA STUDENT TEAM', {
+        this.add.text(GAME_CONFIG.width / 2, 40, 'DHBW FORMULA STUDENT TEAM', {
           fontSize: '14px',
           fontWeight: 'bold',
           color: '#ffffff',
@@ -290,46 +564,46 @@
         }).setOrigin(0.5);
 
         // Haupttitel
-        this.add.text(GAME_CONFIG.width / 2, 102, 'DRIVERLESS:', {
-          fontSize: '42px',
+        this.add.text(GAME_CONFIG.width / 2, 92, 'DRIVERLESS:', {
+          fontSize: '40px',
           fontWeight: '900',
           color: '#ffffff'
         }).setOrigin(0.5);
 
-        this.add.text(GAME_CONFIG.width / 2, 152, 'CONE SURFER 3D', {
-          fontSize: '52px',
+        this.add.text(GAME_CONFIG.width / 2, 140, 'CONE SURFER 3D', {
+          fontSize: '48px',
           fontWeight: '900',
           color: '#e2001a',
           stroke: '#ffffff',
           strokeThickness: 2
         }).setOrigin(0.5);
 
-        // Info-Box für Steuerung & Spielmechanik
+        // Info-Box für Steuerung & neue Features
         const card = this.add.graphics();
-        card.fillStyle(0x111724, 0.9);
+        card.fillStyle(0x111724, 0.92);
         card.lineStyle(2, 0x334155, 1);
-        card.fillRoundedRect(150, 236, 660, 256, 12);
-        card.strokeRoundedRect(150, 236, 660, 256, 12);
+        card.fillRoundedRect(120, 212, 720, 280, 12);
+        card.strokeRoundedRect(120, 212, 720, 280, 12);
 
-        this.add.text(GAME_CONFIG.width / 2, 260, 'TRACKDRIVE-BRIEFING & STEUERUNG', {
-          fontSize: '18px',
+        this.add.text(GAME_CONFIG.width / 2, 236, 'TRACKDRIVE-BRIEFING, GADGETS & GEGNER', {
+          fontSize: '17px',
           fontWeight: 'bold',
           color: '#00f5d4'
         }).setOrigin(0.5);
 
         const instructions = [
-          '⬅️ / ➡️  oder  A / D   :  Spur wechseln (Blau/Gelb Pylonen-Kurs)',
-          '⬆️  oder  W / SPACE    :  Pneumatik-Sprung (über Pylonen-Stapel)',
-          '⬇️  oder  S            :  Aero-DRS Ducken (unter Scrutineering-Schranken)',
-          '⎋  ESC                :  Pause / Menü öffnen',
-          '🪙 ECTS-Credits        :  Punkte-Multiplikator & Highscore',
-          '💎 LiDAR-Datenpunkte   :  Lädt den KI-Autopiloten (Unverwundbar + Magnet!)',
-          '🧪 Club-Mate           :  Nachtschicht-Schild (fängt 1 Crash ab)'
+          '⬅️ / ➡️  oder  A / D   :  Spur wechseln   |   ⬆️ / W / SPACE : Sprung   |   ⬇️ / S : Ducken',
+          '💥 E                   :  EMP-Schockwelle auslösen   |   ⎋ ESC : Pause / Menü',
+          '🗺️ 4 Landschaften      :  DHBW Campus ➔ Schwarzwald ➔ Industriepark ➔ Cyber-Grid',
+          '🌦️ Dynamisches Wetter  :  Trocken, Regen, Seitenwind, Nebel & Glatteis verändern Grip',
+          '🏎️ Gegner auf Kurs     :  Rivalen-Boliden (wechseln Spur!), Scan-Drohnen & Service-Trucks',
+          '⚡ Neue Gadgets        :  KERS Turbo-Boost, 🧲 ECTS-Magnet, 🔧 Reparatur & 💎 LiDAR',
+          '🎓 ECTS-Werkstatt      :  Kaufe permanente Upgrades für Grip, KERS, EMP & Chassis!'
         ];
 
         instructions.forEach((line, idx) => {
-          this.add.text(195, 290 + idx * 27, line, {
-            fontSize: '15px',
+          this.add.text(148, 268 + idx * 29, line, {
+            fontSize: '14.5px',
             color: '#e2e8f0'
           });
         });
@@ -338,7 +612,7 @@
         this.add.text(
           GAME_CONFIG.width / 2,
           518,
-          `🏆 HIGHSCORE: ${highScore} m    |    🎓 GESAMMELTE ECTS: ${totalEcts}`,
+          `🏆 HIGHSCORE: ${highScore} Pkt.    |    🎓 ECTS-KONTO: ${totalEcts} ECTS`,
           {
             fontSize: '18px',
             fontWeight: 'bold',
@@ -346,17 +620,31 @@
           }
         ).setOrigin(0.5);
 
-        // Pulsierender Start-Button / Prompt
+        // Start-Button
         const startText = this.add.text(
-          GAME_CONFIG.width / 2,
+          310,
           576,
-          '▶ DRÜCKE [LEERTASTE] ODER KLICKE FÜR DEN TRACKDRIVE-START',
+          '▶ TRACKDRIVE START [SPACE]',
           {
-            fontSize: '20px',
+            fontSize: '19px',
             fontWeight: 'bold',
             color: '#ffffff',
             backgroundColor: '#e2001a',
-            padding: { x: 22, y: 12 }
+            padding: { x: 20, y: 12 }
+          }
+        ).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        // Werkstatt / Upgrades Button
+        const shopBtn = this.add.text(
+          680,
+          576,
+          '🔧 WERKSTATT / UPGRADES [U]',
+          {
+            fontSize: '18px',
+            fontWeight: 'bold',
+            color: '#00f5d4',
+            backgroundColor: '#132a33',
+            padding: { x: 20, y: 12 }
           }
         ).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -374,9 +662,17 @@
           this.scene.start('GameScene');
         };
 
+        const openShop = () => {
+          soundEngine.init();
+          soundEngine.playLaneSwitch();
+          this.scene.start('ShopScene');
+        };
+
         startText.on('pointerdown', startGame);
+        shopBtn.on('pointerdown', openShop);
         this.input.keyboard.once('keydown-SPACE', startGame);
         this.input.keyboard.once('keydown-ENTER', startGame);
+        this.input.keyboard.once('keydown-U', openShop);
       }
 
       update(time, delta) {
@@ -422,6 +718,153 @@
     }
 
     // ============================================================================
+    // SZENE 1B: SHOPSCENE (Formula Student Boxengasse / ECTS-Upgrades)
+    // ============================================================================
+    class ShopScene extends Phaser.Scene {
+      constructor() {
+        super({ key: 'ShopScene' });
+      }
+
+      create() {
+        this.bgGraphics = this.add.graphics();
+        this.bgGraphics.fillGradientStyle(0x090d16, 0x090d16, 0x141d2f, 0x141d2f, 1);
+        this.bgGraphics.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+        this.add.text(55, 34, '🔧 BOXENGASSE & UPGRADE-WERKSTATT', {
+          fontSize: '26px',
+          fontWeight: '900',
+          color: '#ffffff'
+        });
+
+        this.add.text(55, 68, 'Investiere deine gesammelten ECTS-Credits in stärkere Boliden-Technik:', {
+          fontSize: '14px',
+          color: '#94a3b8'
+        });
+
+        this.ectsWalletText = this.add.text(GAME_CONFIG.width - 55, 44, '', {
+          fontSize: '20px',
+          fontWeight: 'bold',
+          color: '#ffd166',
+          backgroundColor: '#111827',
+          padding: { x: 14, y: 8 }
+        }).setOrigin(1, 0.5);
+
+        this.cardGroup = this.add.group();
+        this.renderUpgradeCards();
+
+        const backBtn = this.add.text(220, 582, '⬅ HAUPTMENÜ [ESC]', {
+          fontSize: '18px',
+          fontWeight: 'bold',
+          color: '#e2e8f0',
+          backgroundColor: '#1e293b',
+          padding: { x: 24, y: 12 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        const playBtn = this.add.text(680, 582, '▶ TRACKDRIVE STARTEN [SPACE]', {
+          fontSize: '18px',
+          fontWeight: 'bold',
+          color: '#ffffff',
+          backgroundColor: '#e2001a',
+          padding: { x: 24, y: 12 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        const goBack = () => {
+          soundEngine.playLaneSwitch();
+          this.scene.start('BootScene');
+        };
+        const startRun = () => {
+          soundEngine.playPowerup();
+          this.scene.start('GameScene');
+        };
+
+        backBtn.on('pointerdown', goBack);
+        playBtn.on('pointerdown', startRun);
+        this.input.keyboard.once('keydown-ESC', goBack);
+        this.input.keyboard.once('keydown-SPACE', startRun);
+      }
+
+      renderUpgradeCards() {
+        this.cardGroup.clear(true, true);
+        const totalEcts = SaveSystem.getTotalEcts();
+        const upgrades = SaveSystem.getUpgrades();
+        this.ectsWalletText.setText(`🎓 ${totalEcts} ECTS`);
+
+        UPGRADE_DEFS.forEach((def, idx) => {
+          const col = idx % 2;
+          const row = Math.floor(idx / 2);
+          const x = 55 + col * 435;
+          const y = 112 + row * 140;
+          const w = 415;
+          const h = 124;
+
+          const lvl = upgrades[def.key] || 0;
+          const isMax = lvl >= def.maxLevel;
+          const cost = SaveSystem.getUpgradeCost(def, lvl);
+          const canAfford = !isMax && totalEcts >= cost;
+
+          const card = this.add.graphics();
+          card.fillStyle(0x111724, 0.95);
+          card.lineStyle(2, isMax ? COLORS.neonCyan : canAfford ? 0x334155 : 0x1e293b, 1);
+          card.fillRoundedRect(x, y, w, h, 10);
+          card.strokeRoundedRect(x, y, w, h, 10);
+          this.cardGroup.add(card);
+
+          const title = this.add.text(x + 16, y + 14, `${def.icon} ${def.name}`, {
+            fontSize: '16px',
+            fontWeight: 'bold',
+            color: '#ffffff'
+          });
+          this.cardGroup.add(title);
+
+          const desc = this.add.text(x + 16, y + 38, def.desc, {
+            fontSize: '12.5px',
+            color: '#94a3b8',
+            wordWrap: { width: w - 32 }
+          });
+          this.cardGroup.add(desc);
+
+          // Level-Balken
+          const barG = this.add.graphics();
+          for (let s = 0; s < def.maxLevel; s++) {
+            barG.fillStyle(s < lvl ? COLORS.neonCyan : 0x1e293b, 1);
+            barG.fillRoundedRect(x + 16 + s * 32, y + 84, 26, 12, 3);
+          }
+          this.cardGroup.add(barG);
+
+          const lvlLabel = this.add.text(x + 16 + def.maxLevel * 32 + 8, y + 82, `Lvl ${lvl}/${def.maxLevel}`, {
+            fontSize: '13px',
+            fontWeight: 'bold',
+            color: '#cbd5e1'
+          });
+          this.cardGroup.add(lvlLabel);
+
+          // Kauf-Button
+          const btnLabel = isMax ? 'MAX' : `🎓 ${cost} ECTS`;
+          const btnBg = isMax ? '#0f766e' : canAfford ? '#e2001a' : '#1e293b';
+          const btnColor = isMax ? '#ffffff' : canAfford ? '#ffffff' : '#64748b';
+
+          const buyBtn = this.add.text(x + w - 16, y + 90, btnLabel, {
+            fontSize: '14px',
+            fontWeight: 'bold',
+            color: btnColor,
+            backgroundColor: btnBg,
+            padding: { x: 14, y: 7 }
+          }).setOrigin(1, 0.5).setInteractive({ useHandCursor: canAfford });
+
+          buyBtn.on('pointerdown', () => {
+            if (SaveSystem.buyUpgrade(def.key)) {
+              soundEngine.playUpgrade();
+              this.renderUpgradeCards();
+            } else {
+              soundEngine.playError();
+            }
+          });
+          this.cardGroup.add(buyBtn);
+        });
+      }
+    }
+
+    // ============================================================================
     // SZENE 2: GAMESCENE (Hauptspiel mit 3D-Tunnel, Bolide, Obstacles & KI)
     // ============================================================================
     class GameScene extends Phaser.Scene {
@@ -430,6 +873,9 @@
       }
 
       create() {
+        // Persistente Upgrades laden
+        this.upgrades = SaveSystem.getUpgrades();
+
         // Spielzustand zurücksetzen
         this.distance = 0;
         this.ectsCollected = 0;
@@ -444,6 +890,22 @@
         this.cameraOffsetX = 0;
         this.cameraOffsetY = 0;
 
+        // Landschaft / Biome-Zustand
+        this.currentBiomeIndex = 0;
+        this.prevBiomeIndex = 0;
+        this.biomeBlend = 1.0;
+
+        // Wetter & Streckenverhältnisse
+        this.weather = WEATHER_TYPES.DRY;
+        this.weatherTimer = 14.0;
+        this.windDirection = 1;
+        this.weatherParticles = Array.from({ length: 65 }, (_, i) => ({
+          x: (i * 83) % GAME_CONFIG.width,
+          y: (i * 47) % GAME_CONFIG.height,
+          len: 10 + (i % 4) * 5,
+          speed: 380 + (i % 5) * 70
+        }));
+
         // Spieler-Zustand
         this.currentLane = 0;       // -1, 0, 1
         this.visualLane = 0;        // Sanft interpolierte Spurposition
@@ -454,22 +916,29 @@
         this.isDucking = false;
         this.duckTimer = 0;
 
-        // Power-Up & Debuff-Zustände
+        // Upgrade-gestützte Werte & Gadgets
+        this.maxLives = 3 + Math.ceil((this.upgrades.chassis || 0) / 2);
+        this.lives = this.maxLives;
+        this.hasMateShield = (this.upgrades.chassis || 0) >= 2;
         this.lidarCharge = 0;       // 0 bis 100
         this.isAutopilot = false;
         this.autopilotTimer = 0;
-        this.hasMateShield = false;
+        this.boostTimer = 0;        // KERS Turbo-Boost
+        this.magnetTimer = 0;       // ECTS-Magnet
+        this.empCharges = Math.min(3, this.upgrades.emp || 0);
+        this.empWaves = [];
         this.invertedControlsTimer = 0; // SegFault Glitch Effekt
         this.invulnerableTimer = 0;     // Kurze Unverwundbarkeit nach Treffer
-        this.lives = 3;
 
         // Entitäten-Arrays
         this.obstacles = [];
+        this.enemies = [];
         this.collectibles = [];
         this.particles = [];
         this.roadsidePylons = [];
         this.tracksideScenery = [];
         this.spawnTimer = 0;
+        this.enemyCooldown = 2;
 
         // Sterne & Nachtwolken für Parallax-Himmel
         this.stars = Array.from({ length: 36 }, (_, i) => ({
@@ -495,20 +964,21 @@
           });
         }
 
-        // Mitbewegte 3D-Streckenumgebung (Flutlichter, Werbebanden, Bäume, Tribünen)
-        const sceneryTypes = ['floodlight', 'banner', 'tree', 'grandstand'];
+        // Mitbewegte 3D-Streckenumgebung (passt sich dynamisch dem aktuellen Biom an)
+        const sceneryPool = BIOMES[0].sceneryPool;
         for (let i = 0; i < 10; i++) {
           this.tracksideScenery.push({
             z: (i + 0.5) / 10,
-            type: sceneryTypes[i % sceneryTypes.length],
+            type: sceneryPool[i % sceneryPool.length],
             index: i
           });
         }
 
-        // Haupt-Graphics-Layer für 3D-Rendering
-        this.worldGraphics = this.add.graphics();
-        this.carGraphics = this.add.graphics();
-        this.fxGraphics = this.add.graphics();
+        // Haupt-Graphics-Layer für 3D-Rendering (klare Tiefenebenen)
+        this.worldGraphics = this.add.graphics().setDepth(0);
+        this.carGraphics = this.add.graphics().setDepth(5);
+        this.fxGraphics = this.add.graphics().setDepth(10);
+        this.weatherGraphics = this.add.graphics().setDepth(20);
 
         // HUD / UI & Pause-Menü aufbauen
         this.createUI();
@@ -530,80 +1000,120 @@
       }
 
       createUI() {
-        // Oben links: Distanz & ECTS
-        const hudBg = this.add.graphics();
-        hudBg.fillStyle(0x0b0e14, 0.78);
-        hudBg.lineStyle(1, 0x334155, 0.9);
-        hudBg.fillRoundedRect(16, 14, 270, 96, 8);
-        hudBg.strokeRoundedRect(16, 14, 270, 96, 8);
+        const hudDepth = 50;
 
-        this.scoreText = this.add.text(30, 24, 'STRECKE: 0 m', {
+        // Oben links: Distanz, ECTS & Chassis-Leben
+        const hudBg = this.add.graphics().setDepth(hudDepth);
+        hudBg.fillStyle(0x0b0e14, 0.8);
+        hudBg.lineStyle(1, 0x334155, 0.9);
+        hudBg.fillRoundedRect(16, 14, 280, 102, 8);
+        hudBg.strokeRoundedRect(16, 14, 280, 102, 8);
+
+        this.scoreText = this.add.text(30, 22, 'STRECKE: 0 m', {
           fontSize: '20px',
           fontWeight: 'bold',
           color: '#ffffff'
-        });
+        }).setDepth(hudDepth);
 
-        this.ectsText = this.add.text(30, 52, 'ECTS: 0  (x1)', {
-          fontSize: '17px',
+        this.ectsText = this.add.text(30, 50, 'ECTS: 0  (x1)', {
+          fontSize: '16px',
           fontWeight: 'bold',
           color: '#ffd166'
-        });
+        }).setDepth(hudDepth);
 
         this.livesText = this.add.text(30, 78, 'CHASSIS: ❤️❤️❤️', {
-          fontSize: '16px',
+          fontSize: '15px',
           color: '#f8fafc'
-        });
+        }).setDepth(hudDepth);
 
-        // Oben Mitte: Klickbarer ESC-Pause-Hinweis
-        this.pauseBtn = this.add.text(GAME_CONFIG.width / 2, 28, '⏸ [ESC] PAUSE', {
+        // Oben Mitte: Sektor, Wetter/Grip, EMP-Gadget & Pause-Button
+        const centerBg = this.add.graphics().setDepth(hudDepth);
+        centerBg.fillStyle(0x0b0e14, 0.8);
+        centerBg.lineStyle(1, 0x334155, 0.9);
+        centerBg.fillRoundedRect(308, 14, 344, 68, 8);
+        centerBg.strokeRoundedRect(308, 14, 344, 68, 8);
+
+        this.biomeBadgeText = this.add.text(GAME_CONFIG.width / 2, 29, '🗺️ DHBW / Hockenheim', {
+          fontSize: '13px',
+          fontWeight: 'bold',
+          color: '#e2e8f0'
+        }).setOrigin(0.5).setDepth(hudDepth);
+
+        this.weatherBadgeText = this.add.text(GAME_CONFIG.width / 2, 52, '☀️ TROCKEN | GRIP 100%', {
+          fontSize: '12.5px',
+          fontWeight: 'bold',
+          color: '#80ed99'
+        }).setOrigin(0.5).setDepth(hudDepth);
+
+        this.empBtn = this.add.text(406, 100, '💥 [E] EMP: 0', {
+          fontSize: '13px',
+          fontWeight: 'bold',
+          color: '#38bdf8',
+          backgroundColor: '#0b0e14',
+          padding: { x: 10, y: 5 }
+        }).setOrigin(0.5).setDepth(hudDepth).setInteractive({ useHandCursor: true });
+        this.empBtn.on('pointerdown', () => this.triggerEMP());
+
+        this.pauseBtn = this.add.text(566, 100, '⏸ [ESC] PAUSE', {
           fontSize: '13px',
           fontWeight: 'bold',
           color: '#cbd5e1',
           backgroundColor: '#0b0e14',
-          padding: { x: 12, y: 6 }
-        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+          padding: { x: 10, y: 5 }
+        }).setOrigin(0.5).setDepth(hudDepth).setInteractive({ useHandCursor: true });
         this.pauseBtn.on('pointerdown', () => {
           if (!this.isGameOver) this.togglePause();
         });
 
-        // Oben rechts: LiDAR KI-Autopilot Leiste & Status
-        const rightBg = this.add.graphics();
-        rightBg.fillStyle(0x0b0e14, 0.78);
+        // Oben rechts: LiDAR KI-Autopilot Leiste & Gadget-Status
+        const rightBg = this.add.graphics().setDepth(hudDepth);
+        rightBg.fillStyle(0x0b0e14, 0.8);
         rightBg.lineStyle(1, 0x334155, 0.9);
-        rightBg.fillRoundedRect(GAME_CONFIG.width - 296, 14, 280, 96, 8);
-        rightBg.strokeRoundedRect(GAME_CONFIG.width - 296, 14, 280, 96, 8);
+        rightBg.fillRoundedRect(GAME_CONFIG.width - 296, 14, 280, 102, 8);
+        rightBg.strokeRoundedRect(GAME_CONFIG.width - 296, 14, 280, 102, 8);
 
-        this.lidarLabel = this.add.text(GAME_CONFIG.width - 280, 24, '🤖 LiDAR KI-AUTOPILOT: 0%', {
+        this.lidarLabel = this.add.text(GAME_CONFIG.width - 280, 22, '🤖 LiDAR KI-AUTOPILOT: 0%', {
           fontSize: '14px',
           fontWeight: 'bold',
           color: '#00f5d4'
-        });
+        }).setDepth(hudDepth);
 
-        this.lidarBarBg = this.add.graphics();
+        this.lidarBarBg = this.add.graphics().setDepth(hudDepth);
         this.lidarBarBg.fillStyle(0x1e293b, 1);
-        this.lidarBarBg.fillRoundedRect(GAME_CONFIG.width - 280, 48, 248, 16, 6);
+        this.lidarBarBg.fillRoundedRect(GAME_CONFIG.width - 280, 46, 248, 16, 6);
 
-        this.lidarBarFill = this.add.graphics();
+        this.lidarBarFill = this.add.graphics().setDepth(hudDepth);
 
         this.statusBadgeText = this.add.text(
           GAME_CONFIG.width - 280,
-          74,
+          72,
           'STATUS: MANUELL (DHBW-RACING)',
           {
-            fontSize: '13px',
+            fontSize: '12.5px',
             fontWeight: 'bold',
             color: '#94a3b8'
           }
-        );
+        ).setDepth(hudDepth);
 
-        // Floating Banner für Ereignisse (z.B. "AUTOPILOT AKTIV!", "SEGFAULT!")
-        this.bannerText = this.add.text(GAME_CONFIG.width / 2, 145, '', {
-          fontSize: '26px',
+        this.gadgetBadgeText = this.add.text(
+          GAME_CONFIG.width - 280,
+          93,
+          'GADGETS: —',
+          {
+            fontSize: '12px',
+            fontWeight: 'bold',
+            color: '#c084fc'
+          }
+        ).setDepth(hudDepth);
+
+        // Floating Banner für Ereignisse
+        this.bannerText = this.add.text(GAME_CONFIG.width / 2, 152, '', {
+          fontSize: '24px',
           fontWeight: '900',
           color: '#00f5d4',
           stroke: '#000000',
           strokeThickness: 5
-        }).setOrigin(0.5).setAlpha(0);
+        }).setOrigin(0.5).setAlpha(0).setDepth(60);
       }
 
       createPauseUI() {
@@ -702,7 +1212,7 @@
           targets: this.bannerText,
           scale: 1.05,
           alpha: 0,
-          duration: 1400,
+          duration: 1500,
           ease: 'Cubic.easeOut'
         });
       }
@@ -743,6 +1253,8 @@
             this.jump();
           } else if (code === 'ArrowDown' || code === 'KeyS') {
             this.duck();
+          } else if (code === 'KeyE') {
+            this.triggerEMP();
           }
         });
 
@@ -764,6 +1276,42 @@
             else this.duck();
           }
         });
+      }
+
+      triggerEMP() {
+        if (this.isGameOver || this.isPaused) return;
+        if (this.empCharges <= 0) {
+          soundEngine.playError();
+          this.showBanner('⚠️ KEINE EMP-LADUNG!', '#94a3b8');
+          return;
+        }
+
+        this.empCharges -= 1;
+        soundEngine.playEmp();
+        this.cameras.main.shake(220, 0.012);
+        this.empWaves.push({ z: GAME_CONFIG.playerZ, alpha: 1.0 });
+
+        let clearedCount = 0;
+        for (let i = this.obstacles.length - 1; i >= 0; i--) {
+          if (this.obstacles[i].z >= GAME_CONFIG.playerZ - 0.02 && this.obstacles[i].z <= 0.9) {
+            this.obstacles.splice(i, 1);
+            clearedCount += 1;
+          }
+        }
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          if (this.enemies[i].z >= GAME_CONFIG.playerZ - 0.02 && this.enemies[i].z <= 0.9) {
+            this.enemies.splice(i, 1);
+            clearedCount += 1;
+          }
+        }
+
+        const bonus = clearedCount * 3;
+        this.ectsCollected += bonus;
+        this.spawnSparkBurst(25, 28, COLORS.empBlue);
+        this.showBanner(
+          clearedCount > 0 ? `💥 EMP-TREFFER! ${clearedCount} GEGNER/BLOCKER (+${bonus} ECTS)` : '💥 EMP-SCHOCKWELLE!',
+          '#38bdf8'
+        );
       }
 
       moveLane(dir) {
@@ -806,8 +1354,9 @@
 
         const dt = Math.min(delta / 1000, 0.05);
 
-        // Geschwindigkeit steigt mit der Distanz langsam an
-        const speedMultiplier = this.isAutopilot ? 1.45 : 1.0;
+        // Geschwindigkeit steigt mit der Distanz & Boost/Autopilot
+        const isBoosting = this.boostTimer > 0;
+        const speedMultiplier = isBoosting ? 1.72 : this.isAutopilot ? 1.45 : 1.0;
         const baseTargetSpeed = Math.min(
           GAME_CONFIG.maxSpeed,
           GAME_CONFIG.baseSpeed + this.distance * 0.00018
@@ -818,9 +1367,15 @@
         this.distance += this.speed * 115 * dt;
         this.roadScroll = (this.roadScroll + this.speed * 2.8 * dt) % 1.0;
 
+        // Landschaft / Biom nach zurückgelegter Distanz aktualisieren
+        this.updateBiome(dt);
+
+        // Wetter & Streckenverhältnisse aktualisieren
+        this.updateWeather(dt);
+
         // Motor-Sound aktualisieren
         const speedRatio = (this.speed - GAME_CONFIG.baseSpeed) / (GAME_CONFIG.maxSpeed - GAME_CONFIG.baseSpeed);
-        soundEngine.updateMotorPitch(Phaser.Math.Clamp(speedRatio, 0, 1.4), this.isAutopilot);
+        soundEngine.updateMotorPitch(Phaser.Math.Clamp(speedRatio, 0, 1.6), this.isAutopilot || isBoosting);
 
         // Timer herunterzählen
         if (this.comboTimer > 0) {
@@ -833,31 +1388,59 @@
         if (this.invulnerableTimer > 0) {
           this.invulnerableTimer -= dt;
         }
+        if (this.boostTimer > 0) {
+          this.boostTimer -= dt;
+          if (this.boostTimer <= 0) {
+            this.invulnerableTimer = Math.max(this.invulnerableTimer, 1.0);
+          }
+        }
+        if (this.magnetTimer > 0) {
+          this.magnetTimer -= dt;
+        }
 
-        // Autopilot Logik (KI weicht selbstständig Hindernissen aus!)
+        // Autopilot Logik (KI weicht selbstständig Hindernissen & Gegnern aus!)
         if (this.isAutopilot) {
+          const maxAutopilot = 7.5 + (this.upgrades.lidar || 0) * 1.0;
           this.autopilotTimer -= dt;
-          this.lidarCharge = Math.max(0, (this.autopilotTimer / 7.5) * 100);
+          this.lidarCharge = Math.max(0, (this.autopilotTimer / maxAutopilot) * 100);
           this.runAutopilotAI();
 
           if (this.autopilotTimer <= 0) {
             this.isAutopilot = false;
-            this.invulnerableTimer = 1.5; // Gnadenfrist nach Autopilot
+            this.invulnerableTimer = 1.5;
             this.showBanner('AUTOPILOT BEENDET - DU ÜBERNIMMST!', '#ffd166');
           }
         }
 
-        // Spur-Interpolation, Fahrzeugneigung & dynamische Kamera-Parallax
-        this.visualLane = Phaser.Math.Linear(this.visualLane, this.currentLane, 16 * dt);
+        // Spur-Interpolation inkl. Wetter-Grip & Reifen-Upgrade
+        const tiresLvl = this.upgrades.tires || 0;
+        const baseLerp = 16 + tiresLvl * 1.6;
+        const gripPenalty = 1.0 - (1.0 - this.weather.gripFactor) * Math.max(0.25, 1.0 - tiresLvl * 0.14);
+        const laneLerp = baseLerp * gripPenalty;
+
+        this.visualLane = Phaser.Math.Linear(this.visualLane, this.currentLane, laneLerp * dt);
+
+        // Seitenwind-Drift (optisch + leichtes Gegenlenken nötig, aber fair)
+        let windCameraPush = 0;
+        if (this.weather.id === 'WIND' && !this.isAutopilot) {
+          const windResistance = Math.max(0.28, 1.0 - tiresLvl * 0.14);
+          const drift = this.windDirection * 0.11 * windResistance;
+          this.visualLane = Phaser.Math.Clamp(this.visualLane + drift * dt * 2.2, -1.22, 1.22);
+          windCameraPush = this.windDirection * 8;
+        }
+
         this.laneTilt = Phaser.Math.Linear(this.laneTilt, 0, 10 * dt);
-        this.cameraOffsetX = Phaser.Math.Linear(this.cameraOffsetX, -this.visualLane * 36, 10 * dt);
+        this.cameraOffsetX = Phaser.Math.Linear(this.cameraOffsetX, -this.visualLane * 36 + windCameraPush, 10 * dt);
         this.cameraOffsetY = Phaser.Math.Linear(this.cameraOffsetY, Math.min(this.playerY * 0.045, 14), 12 * dt);
 
-        // Wolken am Nachthimmel sanft mitbewegen
+        // Wolken am Himmel mitbewegen
         for (const c of this.clouds) {
-          c.x += (c.speed + this.speed * 10) * dt;
+          const windBoost = this.weather.id === 'WIND' ? this.windDirection * 55 : 0;
+          c.x += (c.speed + this.speed * 10 + windBoost) * dt;
           if (c.x - c.w > GAME_CONFIG.width + 80) {
             c.x = -c.w - 80;
+          } else if (c.x + c.w < -80) {
+            c.x = GAME_CONFIG.width + c.w + 40;
           }
         }
 
@@ -888,23 +1471,36 @@
           }
         }
 
-        // 3D-Streckenumgebung am Rand mitbewegen
+        // 3D-Streckenumgebung am Rand mitbewegen (passt sich aktuellem Biom an)
+        const pool = BIOMES[this.currentBiomeIndex].sceneryPool;
         for (const item of this.tracksideScenery) {
           item.z -= this.speed * dt;
           if (item.z <= 0.01) {
             item.z += 1.0;
+            item.type = pool[item.index % pool.length];
           }
         }
 
-        // Neue Hindernisse & Collectibles spawnen
+        // EMP-Schockwellen animieren
+        for (let i = this.empWaves.length - 1; i >= 0; i--) {
+          const w = this.empWaves[i];
+          w.z += 1.9 * dt;
+          w.alpha -= 1.35 * dt;
+          if (w.z > 1.0 || w.alpha <= 0) {
+            this.empWaves.splice(i, 1);
+          }
+        }
+
+        // Neue Hindernisse, Gegner & Collectibles spawnen
         this.spawnTimer -= this.speed * dt;
         if (this.spawnTimer <= 0) {
           this.spawnWave();
-          this.spawnTimer = Phaser.Math.FloatBetween(0.42, 0.64);
+          this.spawnTimer = Phaser.Math.FloatBetween(0.42, 0.62);
         }
 
-        // Hindernisse bewegen & Kollision prüfen
+        // Hindernisse & Gegner bewegen + Kollision prüfen
         this.updateObstacles(dt);
+        this.updateEnemies(dt);
 
         // Collectibles bewegen & Einsammeln prüfen
         this.updateCollectibles(dt);
@@ -919,22 +1515,92 @@
         this.updateUI();
       }
 
+      updateBiome(dt) {
+        let targetIndex = 0;
+        for (let i = 0; i < BIOMES.length; i++) {
+          if (this.distance >= BIOMES[i].minDistance) {
+            targetIndex = i;
+          }
+        }
+
+        if (targetIndex !== this.currentBiomeIndex) {
+          this.prevBiomeIndex = this.currentBiomeIndex;
+          this.currentBiomeIndex = targetIndex;
+          this.biomeBlend = 0;
+          const b = BIOMES[targetIndex];
+          soundEngine.playWeatherAlert();
+          this.showBanner(`🗺️ ${b.name}`, '#' + b.accent.toString(16).padStart(6, '0'));
+        }
+
+        if (this.biomeBlend < 1.0) {
+          this.biomeBlend = Math.min(1.0, this.biomeBlend + dt * 0.55);
+        }
+      }
+
+      updateWeather(dt) {
+        this.weatherTimer -= dt;
+        if (this.weatherTimer <= 0) {
+          const biomeId = BIOMES[this.currentBiomeIndex].id;
+          // Im Schwarzwald oder Cyber-Sektor kann auch Glatteis/Nebel häufiger auftreten
+          const candidates =
+            biomeId === 'blackforest'
+              ? ['DRY', 'RAIN', 'FOG', 'ICE', 'WIND']
+              : biomeId === 'industrial'
+              ? ['DRY', 'RAIN', 'FOG', 'WIND']
+              : ['DRY', 'RAIN', 'WIND', 'FOG', 'ICE'];
+
+          const filtered = candidates.filter((k) => k !== this.weather.id);
+          const nextKey = Phaser.Utils.Array.GetRandom(filtered);
+          this.weather = WEATHER_TYPES[nextKey];
+          this.windDirection = Math.random() < 0.5 ? -1 : 1;
+          this.weatherTimer = Phaser.Math.FloatBetween(16, 24);
+
+          soundEngine.playWeatherAlert();
+          this.showBanner(this.weather.banner, this.weather.color);
+        }
+
+        // Wetter-Partikel bewegen (Regen, Windböen oder Schnee)
+        if (this.weather.id === 'RAIN' || this.weather.id === 'WIND' || this.weather.id === 'ICE') {
+          for (const wp of this.weatherParticles) {
+            if (this.weather.id === 'RAIN') {
+              wp.x -= 130 * dt;
+              wp.y += wp.speed * 1.45 * dt;
+            } else if (this.weather.id === 'WIND') {
+              wp.x += this.windDirection * wp.speed * 1.8 * dt;
+              wp.y += 45 * dt;
+            } else if (this.weather.id === 'ICE') {
+              wp.x += Math.sin(this.time.now * 0.002 + wp.y) * 35 * dt;
+              wp.y += wp.speed * 0.35 * dt;
+            }
+
+            if (wp.y > GAME_CONFIG.height) wp.y = -15;
+            if (wp.x < -30) wp.x = GAME_CONFIG.width + 20;
+            if (wp.x > GAME_CONFIG.width + 30) wp.x = -20;
+          }
+        }
+      }
+
       runAutopilotAI() {
-        // Sucht nach gefährlichen Hindernissen vor dem Auto und wechselt automatisch auf eine freie Spur
-        const dangerClose = this.obstacles.filter(
-          (o) => o.z > GAME_CONFIG.playerZ && o.z < 0.45
-        );
-        const blockedLanes = new Set(dangerClose.map((o) => o.lane));
+        // Sucht nach Hindernissen UND Gegnern vor dem Auto und wechselt automatisch auf eine freie Spur
+        const dangerObs = this.obstacles.filter((o) => o.z > GAME_CONFIG.playerZ && o.z < 0.45);
+        const dangerEnemies = this.enemies.filter((e) => e.z > GAME_CONFIG.playerZ && e.z < 0.48);
+        const blockedLanes = new Set([
+          ...dangerObs.map((o) => o.lane),
+          ...dangerEnemies.map((e) => Math.round(e.lane))
+        ]);
 
         if (blockedLanes.has(this.currentLane)) {
           const safeLanes = [-1, 0, 1].filter((l) => !blockedLanes.has(l));
           if (safeLanes.length > 0) {
             this.currentLane = safeLanes[0];
           } else {
-            // Falls alle Spuren blockiert sind: springen oder ducken
-            const frontObs = dangerClose.find((o) => o.lane === this.currentLane);
-            if (frontObs && frontObs.type === 'gate') this.duck();
-            else this.jump();
+            const frontObs = dangerObs.find((o) => o.lane === this.currentLane);
+            const frontEnemy = dangerEnemies.find((e) => Math.round(e.lane) === this.currentLane);
+            if ((frontObs && frontObs.type === 'gate') || (frontEnemy && frontEnemy.type === 'drone')) {
+              this.duck();
+            } else {
+              this.jump();
+            }
           }
         }
       }
@@ -943,34 +1609,71 @@
         const lanes = [-1, 0, 1];
         Phaser.Utils.Array.Shuffle(lanes);
 
-        // Immer mindestens 1 Spur komplett frei oder passierbar lassen (Fairness!)
-        const obstacleCount = Math.random() < 0.45 ? 2 : 1;
+        this.enemyCooldown -= 1;
+        const canSpawnEnemy = this.enemyCooldown <= 0 && this.distance > 100;
+
+        // Immer mindestens 1 Spur komplett frei für Collectibles & Durchfahrt lassen (Fairness!)
         const obstacleTypes = ['cones', 'gate', 'thesis', 'segfault'];
+        let usedSlots = 0;
 
-        for (let i = 0; i < obstacleCount; i++) {
-          const lane = lanes[i];
-          const type = Phaser.Utils.Array.GetRandom(obstacleTypes);
-
-          this.obstacles.push({
-            lane: lane,
+        if (canSpawnEnemy) {
+          // 1 Gegner + optional 1 statisches Hindernis auf separater Spur
+          const enemyLane = lanes[0];
+          const enemyTypes = ['rival_car', 'drone', 'sweeper'];
+          const eType = Phaser.Utils.Array.GetRandom(enemyTypes);
+          this.enemies.push({
+            lane: enemyLane,
+            targetLane: enemyLane,
+            baseLane: enemyLane,
             z: 1.0,
-            type: type,
-            passed: false
+            type: eType,
+            switchTimer: Phaser.Math.FloatBetween(0.7, 1.3),
+            warningTimer: 0,
+            passed: false,
+            phase: Math.random() * Math.PI * 2
           });
+          usedSlots = 1;
+          this.enemyCooldown = Math.random() < 0.5 ? 2 : 3;
+
+          if (Math.random() < 0.45) {
+            this.obstacles.push({
+              lane: lanes[1],
+              z: 1.0,
+              type: Phaser.Utils.Array.GetRandom(obstacleTypes),
+              passed: false
+            });
+            usedSlots = 2;
+          }
+        } else {
+          const obstacleCount = Math.random() < 0.45 ? 2 : 1;
+          for (let i = 0; i < obstacleCount; i++) {
+            this.obstacles.push({
+              lane: lanes[i],
+              z: 1.0,
+              type: Phaser.Utils.Array.GetRandom(obstacleTypes),
+              passed: false
+            });
+          }
+          usedSlots = obstacleCount;
         }
 
-        // Auf einer freien Spur eine Reihe von ECTS-Credits oder Power-Ups spawnen
-        const rewardLane = lanes[obstacleCount];
+        // Auf einer freien Spur ECTS-Credits oder Gadgets spawnen
+        const rewardLane = lanes[usedSlots];
         const roll = Math.random();
 
-        if (roll < 0.14) {
-          // LiDAR Kristall (lädt Autopilot)
+        if (roll < 0.11) {
           this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'lidar' });
-        } else if (roll < 0.22 && !this.hasMateShield) {
-          // Club-Mate Flasche (Schutzschild)
+        } else if (roll < 0.17 && !this.hasMateShield) {
           this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'mate' });
+        } else if (roll < 0.23) {
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'boost' });
+        } else if (roll < 0.29) {
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'magnet' });
+        } else if (roll < 0.34 && this.empCharges < 3) {
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'emp_cell' });
+        } else if (roll < 0.38 && this.lives < this.maxLives) {
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'repair' });
         } else {
-          // 3er-Linie goldene ECTS-Credits
           for (let k = 0; k < 3; k++) {
             this.collectibles.push({
               lane: rewardLane,
@@ -986,21 +1689,24 @@
           const obs = this.obstacles[i];
           obs.z -= this.speed * dt;
 
-          // Kollisionsprüfung auf Höhe des Spielers
           if (!obs.passed && Math.abs(obs.z - GAME_CONFIG.playerZ) < 0.036) {
             const sameLane = Math.abs(this.visualLane - obs.lane) < 0.42;
 
             if (sameLane) {
-              // Prüfen, ob das Hindernis durch Springen oder Ducken überwunden wurde
-              let avoided = false;
+              if (this.boostTimer > 0) {
+                obs.passed = true;
+                this.obstacles.splice(i, 1);
+                this.ectsCollected += 2;
+                this.spawnSparkBurst(15, 16, COLORS.boostOrange);
+                continue;
+              }
 
+              let avoided = false;
               if (this.isAutopilot || this.invulnerableTimer > 0) {
                 avoided = true;
               } else if (obs.type === 'cones' && this.playerY > 42) {
-                // Über flache Pylonen-Stapel drübergesprungen!
                 avoided = true;
               } else if (obs.type === 'gate' && this.isDucking) {
-                // Unter der Scrutineering-Schranke durchgeduckt!
                 avoided = true;
               }
 
@@ -1013,6 +1719,70 @@
 
           if (obs.z < -0.05) {
             this.obstacles.splice(i, 1);
+          }
+        }
+      }
+
+      updateEnemies(dt) {
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+          const e = this.enemies[i];
+
+          // Gegner bewegen sich mit eigener Relativgeschwindigkeit
+          const relSpeedFactor = e.type === 'rival_car' ? 0.54 : e.type === 'sweeper' ? 0.66 : 0.78;
+          e.z -= this.speed * relSpeedFactor * dt;
+
+          // Spezielles Gegner-Verhalten
+          if (e.type === 'rival_car') {
+            if (e.warningTimer > 0) {
+              e.warningTimer -= dt;
+              if (e.warningTimer <= 0) {
+                e.lane = Phaser.Math.Linear(e.lane, e.targetLane, 10 * dt);
+              }
+            } else {
+              e.switchTimer -= dt;
+              if (e.switchTimer <= 0 && e.z > 0.35 && e.z < 0.85) {
+                const options = [-1, 0, 1].filter((l) => Math.abs(l - Math.round(e.lane)) === 1);
+                e.targetLane = Phaser.Utils.Array.GetRandom(options);
+                e.warningTimer = 0.55;
+                e.switchTimer = 99;
+              }
+              e.lane = Phaser.Math.Linear(e.lane, e.targetLane, 8 * dt);
+            }
+          } else if (e.type === 'drone') {
+            // Scan-Drohne pendelt leicht über die Spurbreite
+            e.lane = Phaser.Math.Clamp(e.baseLane + Math.sin(this.time.now * 0.004 + e.phase) * 0.55, -1, 1);
+          }
+
+          // Kollisionsprüfung
+          if (!e.passed && Math.abs(e.z - GAME_CONFIG.playerZ) < 0.042) {
+            const sameLane = Math.abs(this.visualLane - e.lane) < 0.44;
+            if (sameLane) {
+              if (this.boostTimer > 0) {
+                e.passed = true;
+                this.enemies.splice(i, 1);
+                this.ectsCollected += 5;
+                soundEngine.playEmp();
+                this.spawnSparkBurst(20, 22, COLORS.boostOrange);
+                this.showBanner('🔥 KERS-RAMMSTOSS! +5 ECTS', '#ff7b00');
+                continue;
+              }
+
+              let avoided = false;
+              if (this.isAutopilot || this.invulnerableTimer > 0) {
+                avoided = true;
+              } else if (e.type === 'drone' && this.isDucking) {
+                avoided = true;
+              }
+
+              if (!avoided) {
+                e.passed = true;
+                this.handleObstacleHit(e);
+              }
+            }
+          }
+
+          if (e.z < -0.08) {
+            this.enemies.splice(i, 1);
           }
         }
       }
@@ -1050,28 +1820,33 @@
         if (this.lives <= 0) {
           this.triggerGameOver();
         } else {
-          const reason =
-            obs.type === 'thesis'
-              ? 'T3000-PRAXISBERICHT GERAMMT!'
-              : obs.type === 'gate'
-              ? 'SCRUTINEERING-SCHRANKE GESTREIFT!'
-              : 'PYLONEN-STRAFE (+2 SEK)!';
-          this.showBanner(`💥 ${reason}`, '#e2001a');
+          const reasonMap = {
+            thesis: 'T3000-PRAXISBERICHT GERAMMT!',
+            gate: 'SCRUTINEERING-SCHRANKE GESTREIFT!',
+            cones: 'PYLONEN-STRAFE (+2 SEK)!',
+            rival_car: 'KOLLISION MIT RIVALEN-BOLIDEN!',
+            drone: 'SCAN-DROHNE GETROFFEN!',
+            sweeper: 'SERVICE-TRUCK GERAMMT!'
+          };
+          this.showBanner(`💥 ${reasonMap[obs.type] || 'KOLLISION!'}`, '#e2001a');
         }
       }
 
       updateCollectibles(dt) {
+        const magnetActive = this.isAutopilot || this.magnetTimer > 0;
+        const radiusBonus = (this.upgrades.magnet || 0) * 0.04;
+
         for (let i = this.collectibles.length - 1; i >= 0; i--) {
           const item = this.collectibles[i];
           item.z -= this.speed * dt;
 
-          // Magnet-Effekt im KI-Autopilot-Modus
-          if (this.isAutopilot && item.z < 0.45) {
-            item.lane = Phaser.Math.Linear(item.lane, this.visualLane, 10 * dt);
+          // Magnet-Effekt zieht ECTS & Kristalle heran
+          if (magnetActive && item.z < 0.55) {
+            item.lane = Phaser.Math.Linear(item.lane, this.visualLane, 11 * dt);
           }
 
-          if (Math.abs(item.z - GAME_CONFIG.playerZ) < 0.045) {
-            const sameLane = Math.abs(this.visualLane - item.lane) < 0.48;
+          if (Math.abs(item.z - GAME_CONFIG.playerZ) < 0.048 + radiusBonus * 0.2) {
+            const sameLane = Math.abs(this.visualLane - item.lane) < 0.48 + radiusBonus;
             if (sameLane) {
               this.collectItem(item);
               this.collectibles.splice(i, 1);
@@ -1099,10 +1874,11 @@
           soundEngine.playCollectLidar();
           this.spawnSparkBurst(20, 14, COLORS.neonCyan);
           if (!this.isAutopilot) {
-            this.lidarCharge = Math.min(100, this.lidarCharge + 25);
+            const lidarGain = 25 + (this.upgrades.lidar || 0) * 5;
+            this.lidarCharge = Math.min(100, this.lidarCharge + lidarGain);
             if (this.lidarCharge >= 100) {
               this.isAutopilot = true;
-              this.autopilotTimer = 7.5;
+              this.autopilotTimer = 7.5 + (this.upgrades.lidar || 0) * 1.0;
               soundEngine.playPowerup();
               this.showBanner('🤖 LiDAR KI-AUTOPILOT AKTIVIERT!', '#00f5d4');
             }
@@ -1112,6 +1888,31 @@
           soundEngine.playPowerup();
           this.showBanner('🧪 NACHTSCHICHT-SCHILD AKTIV!', '#80ed99');
           this.spawnSparkBurst(20, 16, COLORS.mateGreen);
+        } else if (item.type === 'boost') {
+          this.boostTimer = 3.5 + (this.upgrades.kers || 0) * 0.7;
+          soundEngine.playBoost();
+          this.showBanner('⚡ KERS TURBO-BOOST AKTIV!', '#ff7b00');
+          this.spawnSparkBurst(20, 24, COLORS.boostOrange);
+        } else if (item.type === 'magnet') {
+          this.magnetTimer = 6.0 + (this.upgrades.magnet || 0) * 1.5;
+          soundEngine.playMagnet();
+          this.showBanner('🧲 ECTS-MAGNET AKTIV!', '#c084fc');
+          this.spawnSparkBurst(20, 18, COLORS.magnetPurple);
+        } else if (item.type === 'repair') {
+          soundEngine.playRepair();
+          this.spawnSparkBurst(20, 18, COLORS.mateGreen);
+          if (this.lives < this.maxLives) {
+            this.lives += 1;
+            this.showBanner('🔧 PIT-STOP REPARATUR: +1 CHASSIS!', '#80ed99');
+          } else {
+            this.ectsCollected += 5;
+            this.showBanner('🔧 CHASSIS TOP! +5 ECTS BONUS', '#ffd166');
+          }
+        } else if (item.type === 'emp_cell') {
+          this.empCharges = Math.min(3, this.empCharges + 1);
+          soundEngine.playPowerup();
+          this.spawnSparkBurst(20, 16, COLORS.empBlue);
+          this.showBanner('💥 +1 EMP-LADUNG [E] BEREIT!', '#38bdf8');
         }
       }
 
@@ -1134,23 +1935,28 @@
       }
 
       updateParticles(dt) {
-        // Kontinuierliche Reifen- / Aero-Partikel hinter dem Boliden
-        if (Math.random() < 0.65) {
+        // Kontinuierliche Reifen- / Regen- / Boost-Partikel hinter dem Boliden
+        if (Math.random() < (this.boostTimer > 0 ? 0.95 : 0.68)) {
           const proj = this.project(this.visualLane, GAME_CONFIG.playerZ - 0.01, this.playerY);
-          const trailColor = this.isAutopilot
-            ? COLORS.neonCyan
-            : this.hasMateShield
-            ? COLORS.mateGreen
-            : 0x94a3b8;
+          const trailColor =
+            this.boostTimer > 0
+              ? COLORS.boostOrange
+              : this.isAutopilot
+              ? COLORS.neonCyan
+              : this.weather.id === 'RAIN'
+              ? 0x7dd3fc
+              : this.hasMateShield
+              ? COLORS.mateGreen
+              : 0x94a3b8;
           this.particles.push({
-            x: proj.x + Phaser.Math.FloatBetween(-28, 28),
+            x: proj.x + Phaser.Math.FloatBetween(-30, 30),
             y: proj.y + 4,
-            vx: Phaser.Math.FloatBetween(-20, 20),
-            vy: Phaser.Math.FloatBetween(35, 90),
+            vx: Phaser.Math.FloatBetween(-24, 24),
+            vy: Phaser.Math.FloatBetween(40, 100),
             life: 0.25,
             maxLife: 0.25,
             color: trailColor,
-            size: this.isAutopilot ? 4.5 : 3
+            size: this.boostTimer > 0 ? 5.5 : this.isAutopilot ? 4.5 : 3
           });
         }
 
@@ -1165,27 +1971,49 @@
         }
       }
 
+      getActivePalette() {
+        const a = BIOMES[this.prevBiomeIndex];
+        const b = BIOMES[this.currentBiomeIndex];
+        const t = this.biomeBlend;
+        if (t >= 0.999 || a === b) return b;
+        return {
+          id: b.id,
+          skyTop: ColorUtil.lerpHex(a.skyTop, b.skyTop, t),
+          skyHorizon: ColorUtil.lerpHex(a.skyHorizon, b.skyHorizon, t),
+          hill: ColorUtil.lerpHex(a.hill, b.hill, t),
+          grassA: ColorUtil.lerpHex(a.grassA, b.grassA, t),
+          grassB: ColorUtil.lerpHex(a.grassB, b.grassB, t),
+          roadA: ColorUtil.lerpHex(a.roadA, b.roadA, t),
+          roadB: ColorUtil.lerpHex(a.roadB, b.roadB, t),
+          accent: ColorUtil.lerpHex(a.accent, b.accent, t)
+        };
+      }
+
       // ========================================================================
-      // 3D-RENDERING DER WELT, STRECKE, OBJEKTE & DES FORMULA STUDENT BOLIDEN
+      // 3D-RENDERING DER WELT, STRECKE, GEGNER, WETTER & DES BOLIDEN
       // ========================================================================
       renderScene() {
         const g = this.worldGraphics;
         g.clear();
 
+        const palette = this.getActivePalette();
         const horizonY = GAME_CONFIG.horizonY + this.cameraOffsetY;
 
-        // 1. Himmel, Sterne, Wolken & DHBW / Hockenheim-Skyline (mit Parallax!)
-        g.fillGradientStyle(COLORS.skyTop, COLORS.skyTop, COLORS.skyHorizon, COLORS.skyHorizon, 1);
+        // 1. Himmel, Sterne, Wolken & Biom-Skyline (mit Parallax!)
+        g.fillGradientStyle(palette.skyTop, palette.skyTop, palette.skyHorizon, palette.skyHorizon, 1);
         g.fillRect(0, 0, GAME_CONFIG.width, horizonY + 4);
 
-        this.drawSkyline(g, horizonY);
+        this.drawSkyline(g, horizonY, palette);
 
-        // 2. Wiese / Auslaufzone links und rechts der Strecke (mitbewegt per Z-Streifen!)
-        g.fillStyle(0x0d1511, 1);
+        // 2. Wiese / Auslaufzone links und rechts der Strecke
+        g.fillStyle(palette.grassA, 1);
         g.fillRect(0, horizonY, GAME_CONFIG.width, GAME_CONFIG.height - horizonY);
 
-        // 3. 3D-Asphaltstrecke & Auslaufzone in horizontalen Streifen zeichnen (für Speed-Illusion)
+        // 3. 3D-Asphaltstrecke & Auslaufzone in horizontalen Streifen zeichnen
         const strips = 36;
+        const isWet = this.weather.id === 'RAIN';
+        const isIce = this.weather.id === 'ICE';
+
         for (let i = 0; i < strips; i++) {
           const z1 = 1.0 - i / strips;
           const z2 = 1.0 - (i + 1) / strips;
@@ -1193,15 +2021,23 @@
           const p1 = this.project(0, z1);
           const p2 = this.project(0, z2);
 
-          // Wechselnde Segmente für Geschwindigkeitsgefühl (Asphalt + Wiese)
           const phase = Math.floor((z1 + this.roadScroll * 0.25) * 18) % 2 === 0;
 
-          // Mitbewegte Wiesen- / Auslaufstreifen links und rechts der Strecke
-          g.fillStyle(phase ? 0x0f1a15 : 0x15251d, 1);
+          // Mitbewegte Auslaufzonen-Streifen
+          const groundColor = isIce
+            ? ColorUtil.lerpHex(palette.grassA, 0x93c5fd, phase ? 0.25 : 0.16)
+            : phase
+            ? palette.grassA
+            : palette.grassB;
+          g.fillStyle(groundColor, 1);
           g.fillRect(0, p1.groundY, GAME_CONFIG.width, p2.groundY - p1.groundY + 1);
 
-          // Asphalt-Segment
-          g.fillStyle(phase ? COLORS.asphaltDark : COLORS.asphaltLight, 1);
+          // Asphalt-Segment (bei Eis bläulich glänzend, bei Regen dunkler nasser Schimmer)
+          let roadCol = phase ? palette.roadA : palette.roadB;
+          if (isIce) roadCol = ColorUtil.lerpHex(roadCol, 0x60a5fa, 0.34);
+          else if (isWet) roadCol = ColorUtil.lerpHex(roadCol, 0x0ea5e9, phase ? 0.14 : 0.06);
+
+          g.fillStyle(roadCol, 1);
           g.beginPath();
           g.moveTo(p1.vanishingX - p1.halfRoadWidth, p1.groundY);
           g.lineTo(p1.vanishingX + p1.halfRoadWidth, p1.groundY);
@@ -1210,8 +2046,8 @@
           g.closePath();
           g.fillPath();
 
-          // Rot-Weiße Rennstrecken-Curbs am linken und rechten Rand
-          g.fillStyle(phase ? COLORS.curbRed : COLORS.curbWhite, 1);
+          // Rennstrecken-Curbs (Biom-Akzent + Weiß)
+          g.fillStyle(phase ? palette.accent : COLORS.curbWhite, 1);
           const curbW1 = p1.halfRoadWidth * 0.08;
           const curbW2 = p2.halfRoadWidth * 0.08;
 
@@ -1237,7 +2073,7 @@
         // 4. Spur-Trennlinien (3 Spuren, folgen dynamisch der Kamera)
         const pTop = this.project(0, 1.0);
         const pBot = this.project(0, 0.001);
-        g.lineStyle(2, 0xffffff, 0.22);
+        g.lineStyle(2, BIOMES[this.currentBiomeIndex].id === 'cyber' ? COLORS.neonCyan : 0xffffff, 0.25);
         [-0.5, 0.5].forEach((divider) => {
           const topX = pTop.vanishingX + divider * pTop.halfRoadWidth * 0.64;
           const botX = pBot.vanishingX + divider * pBot.halfRoadWidth * 0.64;
@@ -1247,8 +2083,7 @@
           g.strokePath();
         });
 
-        // 5. Alle 3D-Objekte (Streckenumgebung, Rand-Pylonen, Collectibles, Hindernisse) nach Z-Tiefe sortieren!
-        // Painter's Algorithm: Weit entfernte Objekte (hohes Z) zuerst zeichnen!
+        // 5. Alle 3D-Objekte nach Z-Tiefe sortieren (Painter's Algorithm!)
         const renderQueue = [];
 
         for (const s of this.tracksideScenery) {
@@ -1263,6 +2098,9 @@
         for (const o of this.obstacles) {
           renderQueue.push({ kind: 'obstacle', z: o.z, data: o });
         }
+        for (const e of this.enemies) {
+          renderQueue.push({ kind: 'enemy', z: e.z, data: e });
+        }
 
         renderQueue.sort((a, b) => b.z - a.z);
 
@@ -1270,52 +2108,61 @@
           if (entry.z > 1.0 || entry.z < 0.01) continue;
 
           if (entry.kind === 'scenery') {
-            this.drawTracksideScenery(g, entry.data);
+            this.drawTracksideScenery(g, entry.data, palette);
           } else if (entry.kind === 'sidePylon') {
             this.drawRoadsideCones(g, entry.z);
           } else if (entry.kind === 'collectible') {
             this.drawCollectible(g, entry.data);
           } else if (entry.kind === 'obstacle') {
             this.drawObstacle(g, entry.data);
+          } else if (entry.kind === 'enemy') {
+            this.drawEnemy(g, entry.data);
           }
         }
+
+        // EMP-Schockwellen zeichnen
+        this.drawEmpWaves(g);
 
         // 6. DHBW Formula Student Bolide zeichnen
         this.drawFormulaStudentCar();
 
-        // 7. Partikel & Effekte zeichnen
+        // 7. Partikel & Wettereffekte zeichnen
         this.drawParticles();
+        this.drawWeatherEffects(horizonY);
       }
 
-      drawSkyline(g, horizonY) {
+      drawSkyline(g, horizonY, palette) {
         const y = horizonY;
         const farShift = this.cameraOffsetX * 0.14;
         const cloudShift = this.cameraOffsetX * 0.24;
         const ridgeShift = this.cameraOffsetX * 0.38;
         const midShift = this.cameraOffsetX * 0.62;
+        const biomeId = BIOMES[this.currentBiomeIndex].id;
 
-        // Sterne (Parallax Ebene 1)
+        // Sterne (bei Nacht / Cyber / Dämmerung)
         for (const star of this.stars) {
-          const twinkle = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(this.time.now * 0.003 + star.phase));
-          g.fillStyle(0xe2e8f0, twinkle);
+          const twinkle = 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(this.time.now * 0.003 + star.phase));
+          g.fillStyle(biomeId === 'cyber' ? COLORS.neonCyan : 0xe2e8f0, twinkle);
           g.fillCircle(star.x + farShift, star.y + this.cameraOffsetY * 0.25, star.size);
         }
 
-        // Driftende Nachtwolken (Parallax Ebene 2)
+        // Driftende Wolken
         for (const c of this.clouds) {
-          g.fillStyle(0x334155, c.alpha);
+          g.fillStyle(biomeId === 'blackforest' ? 0xfb923c : 0x334155, c.alpha);
           g.fillEllipse(c.x + cloudShift, c.y + this.cameraOffsetY * 0.35, c.w, c.h);
           g.fillEllipse(c.x + cloudShift + c.w * 0.25, c.y - 6 + this.cameraOffsetY * 0.35, c.w * 0.7, c.h * 0.85);
         }
 
-        // Entfernte Hügel / Hockenheim-Wald-Silhouette (Parallax Ebene 3)
-        g.fillStyle(0x0f172a, 0.95);
+        // Entfernte Hügel / Bergkette je nach Biom
+        g.fillStyle(palette.hill, 0.96);
         g.beginPath();
         g.moveTo(-80, y);
-        const ridgePoints = [
-          [-80, 18], [40, 26], [170, 16], [310, 32], [440, 14],
-          [560, 24], [700, 18], [840, 30], [980, 20], [1080, 15]
-        ];
+        const ridgePoints =
+          biomeId === 'blackforest'
+            ? [[-80, 35], [40, 68], [160, 42], [290, 88], [430, 45], [570, 82], [710, 50], [850, 92], [990, 48], [1080, 36]]
+            : biomeId === 'cyber'
+            ? [[-80, 22], [60, 48], [180, 20], [320, 64], [460, 25], [600, 60], [740, 20], [880, 56], [1020, 22], [1080, 20]]
+            : [[-80, 18], [40, 26], [170, 16], [310, 32], [440, 14], [560, 24], [700, 18], [840, 30], [980, 20], [1080, 15]];
         for (const [rx, rh] of ridgePoints) {
           g.lineTo(rx + ridgeShift, y - rh);
         }
@@ -1323,62 +2170,105 @@
         g.closePath();
         g.fillPath();
 
-        // Stilisierte Tribünen, Boxengasse & DHBW-Campus Gebäude am Horizont (Parallax Ebene 4)
-        g.fillStyle(0x131b2e, 1);
+        // Biom-spezifische Skyline-Landmarken
+        if (biomeId === 'campus') {
+          g.fillStyle(0x131b2e, 1);
+          g.fillRect(60 + midShift, y - 55, 175, 55);
+          g.fillStyle(palette.accent, 0.85);
+          g.fillRect(60 + midShift, y - 55, 175, 6);
 
-        // Linkes Gebäude: DHBW Fakultät Technik / Werkstatt
-        g.fillRect(60 + midShift, y - 55, 175, 55);
-        g.fillStyle(COLORS.dhbwRed, 0.85);
-        g.fillRect(60 + midShift, y - 55, 175, 6);
-
-        // Fensterreihen DHBW Campus
-        g.fillStyle(0xfef08a, 0.35);
-        for (let row = 0; row < 2; row++) {
-          for (let col = 0; col < 5; col++) {
-            g.fillRect(76 + midShift + col * 30, y - 40 + row * 16, 16, 8);
+          g.fillStyle(0xfef08a, 0.35);
+          for (let row = 0; row < 2; row++) {
+            for (let col = 0; col < 5; col++) {
+              g.fillRect(76 + midShift + col * 30, y - 40 + row * 16, 16, 8);
+            }
           }
-        }
 
-        // Rechtes Gebäude: Hockenheimring Haupttribüne
-        g.fillStyle(0x131b2e, 1);
-        g.beginPath();
-        g.moveTo(705 + midShift, y);
-        g.lineTo(730 + midShift, y - 48);
-        g.lineTo(905 + midShift, y - 62);
-        g.lineTo(905 + midShift, y);
-        g.closePath();
-        g.fillPath();
-        g.fillStyle(COLORS.dhbwRed, 0.75);
-        g.fillRect(732 + midShift, y - 18, 170, 4);
-
-        // Flutlicht-Masten mit Lichtkegeln
-        [275, 685].forEach((baseMx) => {
-          const mx = baseMx + midShift;
-          g.fillStyle(0x94a3b8, 0.07);
+          g.fillStyle(0x131b2e, 1);
           g.beginPath();
-          g.moveTo(mx - 10, y - 80);
-          g.lineTo(mx + 10, y - 80);
-          g.lineTo(mx + 55, y);
-          g.lineTo(mx - 55, y);
+          g.moveTo(705 + midShift, y);
+          g.lineTo(730 + midShift, y - 48);
+          g.lineTo(905 + midShift, y - 62);
+          g.lineTo(905 + midShift, y);
           g.closePath();
           g.fillPath();
+          g.fillStyle(palette.accent, 0.75);
+          g.fillRect(732 + midShift, y - 18, 170, 4);
 
-          g.lineStyle(2, 0x475569, 0.85);
+          [275, 685].forEach((baseMx) => {
+            const mx = baseMx + midShift;
+            g.fillStyle(0x94a3b8, 0.07);
+            g.beginPath();
+            g.moveTo(mx - 10, y - 80);
+            g.lineTo(mx + 10, y - 80);
+            g.lineTo(mx + 55, y);
+            g.lineTo(mx - 55, y);
+            g.closePath();
+            g.fillPath();
+            g.lineStyle(2, 0x475569, 0.85);
+            g.beginPath();
+            g.moveTo(mx, y);
+            g.lineTo(mx, y - 78);
+            g.strokePath();
+            g.fillStyle(0xe2e8f0, 0.92);
+            g.fillRect(mx - 12, y - 84, 24, 8);
+          });
+        } else if (biomeId === 'blackforest') {
+          // Glühende Abendsonne + Fernsehturm am Schwarzwald-Horizont
+          g.fillStyle(0xf97316, 0.32);
+          g.fillCircle(480 + farShift, y - 22, 54);
+          g.fillStyle(0xfbbf24, 0.55);
+          g.fillCircle(480 + farShift, y - 22, 32);
+
+          // Fernsehturm / Funkturm
+          const tx = 760 + midShift;
+          g.fillStyle(0x0f172a, 1);
+          g.fillRect(tx - 4, y - 108, 8, 108);
+          g.fillRect(tx - 16, y - 84, 32, 12);
+          g.fillStyle(0xef4444, 0.9);
+          g.fillCircle(tx, y - 112, 3);
+        } else if (biomeId === 'industrial') {
+          // Werkshallen, Kühltürme & Kran
+          g.fillStyle(0x0f172a, 1);
+          g.fillRect(45 + midShift, y - 62, 160, 62);
+          g.fillRect(720 + midShift, y - 76, 170, 76);
+          // Schornsteine mit Warnleuchten
+          [85, 135, 760].forEach((sx) => {
+            const x = sx + midShift;
+            g.fillStyle(0x1e293b, 1);
+            g.fillRect(x, y - 102, 14, 42);
+            const blink = Math.floor(this.time.now / 450) % 2 === 0;
+            g.fillStyle(blink ? 0xfacc15 : 0xef4444, 0.95);
+            g.fillCircle(x + 7, y - 105, 3.5);
+          });
+          // Baukran
+          const kx = 260 + midShift;
+          g.lineStyle(3, 0xfacc15, 0.75);
           g.beginPath();
-          g.moveTo(mx, y);
-          g.lineTo(mx, y - 78);
+          g.moveTo(kx, y);
+          g.lineTo(kx, y - 105);
+          g.lineTo(kx + 95, y - 100);
           g.strokePath();
+        } else if (biomeId === 'cyber') {
+          // Futuristische Telemetrie-Türme & Laser-Horizont
+          [110, 210, 740, 835].forEach((bx, idx) => {
+            const x = bx + midShift;
+            const h = idx % 2 === 0 ? 92 : 66;
+            g.fillStyle(0x082032, 1);
+            g.fillRect(x - 24, y - h, 48, h);
+            g.lineStyle(2, COLORS.neonCyan, 0.75);
+            g.strokeRect(x - 24, y - h, 48, h);
+            g.fillStyle(COLORS.neonCyan, 0.5);
+            g.fillRect(x - 16, y - h + 10, 32, 4);
+          });
+        }
 
-          g.fillStyle(0xe2e8f0, 0.92);
-          g.fillRect(mx - 12, y - 84, 24, 8);
-        });
-
-        // Dezente Horizont-Kante
-        g.fillStyle(COLORS.dhbwRed, 0.45);
+        // Dezente Horizont-Kante in Biom-Akzentfarbe
+        g.fillStyle(palette.accent, 0.55);
         g.fillRect(0, y - 2, GAME_CONFIG.width, 2);
       }
 
-      drawTracksideScenery(g, item) {
+      drawTracksideScenery(g, item, palette) {
         const leftPos = this.project(-2.75, item.z);
         const rightPos = this.project(2.75, item.z);
 
@@ -1388,7 +2278,6 @@
           const y = pos.groundY;
 
           if (item.type === 'floodlight') {
-            // Hoher Flutlicht-Mast
             g.fillStyle(0x334155, 1);
             g.fillRect(x - 3 * s, y - 135 * s, 6 * s, 135 * s);
             g.fillStyle(0xf8fafc, 0.95);
@@ -1402,45 +2291,65 @@
             g.closePath();
             g.fillPath();
           } else if (item.type === 'banner') {
-            // DHBW Formula Student Werbebande
             const bw = 64 * s;
             const bh = 28 * s;
             g.fillStyle(0x0f172a, 1);
             g.fillRect(x - bw / 2, y - bh, bw, bh);
-            g.lineStyle(2 * s, COLORS.dhbwRed, 1);
+            g.lineStyle(2 * s, palette.accent, 1);
             g.strokeRect(x - bw / 2, y - bh, bw, bh);
-            g.fillStyle(COLORS.dhbwRed, 1);
+            g.fillStyle(palette.accent, 1);
             g.fillRect(x - bw / 2 + 4 * s, y - bh + 5 * s, bw - 8 * s, 7 * s);
             g.fillStyle(0x00f5d4, 0.8);
             g.fillRect(x - bw / 2 + 8 * s, y - bh + 16 * s, bw * 0.55, 4 * s);
           } else if (item.type === 'tree') {
-            // Stilisierte Hockenheim-Tanne
             g.fillStyle(0x3f2e21, 1);
             g.fillRect(x - 4 * s, y - 20 * s, 8 * s, 20 * s);
             g.fillStyle(0x14532d, 1);
             g.beginPath();
-            g.moveTo(x - 24 * s, y - 18 * s);
-            g.lineTo(x + 24 * s, y - 18 * s);
-            g.lineTo(x, y - 82 * s);
+            g.moveTo(x - 26 * s, y - 18 * s);
+            g.lineTo(x + 26 * s, y - 18 * s);
+            g.lineTo(x, y - 84 * s);
             g.closePath();
             g.fillPath();
             g.fillStyle(0x166534, 1);
             g.beginPath();
-            g.moveTo(x - 18 * s, y - 42 * s);
-            g.lineTo(x + 18 * s, y - 42 * s);
-            g.lineTo(x, y - 96 * s);
+            g.moveTo(x - 18 * s, y - 44 * s);
+            g.lineTo(x + 18 * s, y - 44 * s);
+            g.lineTo(x, y - 100 * s);
             g.closePath();
             g.fillPath();
-          } else if (item.type === 'grandstand') {
-            // Kleiner Streckenposten / Boxen-Modul
-            const gw = 58 * s;
-            const gh = 48 * s;
+          } else if (item.type === 'rock') {
+            g.fillStyle(0x334155, 1);
+            g.beginPath();
+            g.moveTo(x - 30 * s, y);
+            g.lineTo(x - 14 * s, y - 44 * s);
+            g.lineTo(x + 12 * s, y - 52 * s);
+            g.lineTo(x + 32 * s, y);
+            g.closePath();
+            g.fillPath();
+          } else if (item.type === 'grandstand' || item.type === 'factory') {
+            const gw = 60 * s;
+            const gh = item.type === 'factory' ? 68 * s : 48 * s;
             g.fillStyle(0x1e293b, 1);
             g.fillRect(x - gw / 2, y - gh, gw, gh);
-            g.fillStyle(COLORS.dhbwRed, 1);
+            g.fillStyle(palette.accent, 1);
             g.fillRect(x - gw / 2 - 4 * s, y - gh - 6 * s, gw + 8 * s, 8 * s);
             g.fillStyle(0x38bdf8, 0.55);
             g.fillRect(x - gw / 2 + 6 * s, y - gh + 10 * s, gw - 12 * s, 12 * s);
+          } else if (item.type === 'gantry' || item.type === 'barrier_sign') {
+            g.fillStyle(0x475569, 1);
+            g.fillRect(x - 4 * s, y - 92 * s, 8 * s, 92 * s);
+            g.fillStyle(palette.accent, 1);
+            g.fillRect(x - 24 * s, y - 96 * s, 48 * s, 18 * s);
+            g.fillStyle(0x0f172a, 1);
+            g.fillRect(x - 16 * s, y - 91 * s, 32 * s, 8 * s);
+          } else if (item.type === 'neon_pylon' || item.type === 'radar') {
+            g.fillStyle(0x0f172a, 1);
+            g.fillRect(x - 5 * s, y - 110 * s, 10 * s, 110 * s);
+            g.lineStyle(2.5 * s, COLORS.neonCyan, 0.95);
+            g.strokeRect(x - 5 * s, y - 110 * s, 10 * s, 110 * s);
+            g.fillStyle(COLORS.neonCyan, 0.85);
+            g.fillCircle(x, y - 116 * s, 9 * s);
           }
         };
 
@@ -1461,11 +2370,9 @@
         const w = 18 * scale;
         const h = 28 * scale;
 
-        // Schwarzer Gummifuß
         g.fillStyle(0x0f172a, 1);
         g.fillRect(x - w * 0.6, y - 3 * scale, w * 1.2, 4 * scale);
 
-        // Kegel
         g.fillStyle(color, 1);
         g.beginPath();
         g.moveTo(x - w * 0.45, y - 2 * scale);
@@ -1475,7 +2382,6 @@
         g.closePath();
         g.fillPath();
 
-        // Weißer Reflektorstreifen
         g.fillStyle(0xffffff, 0.9);
         g.fillRect(x - w * 0.28, y - h * 0.58, w * 0.56, h * 0.22);
       }
@@ -1485,21 +2391,17 @@
         const proj = this.project(item.lane, item.z, 26 + bob);
         const s = proj.scale;
 
-        // Bodenschatten
         g.fillStyle(0x000000, 0.35);
         g.fillEllipse(proj.x, proj.groundY, 34 * s, 10 * s);
 
         if (item.type === 'ects') {
-          // Goldene ECTS-Münze
           g.fillStyle(COLORS.goldEcts, 1);
           g.lineStyle(2 * s, 0xffffff, 0.9);
           g.fillCircle(proj.x, proj.y, 18 * s);
           g.strokeCircle(proj.x, proj.y, 18 * s);
-
           g.fillStyle(0xb45309, 1);
           g.fillCircle(proj.x, proj.y, 11 * s);
         } else if (item.type === 'lidar') {
-          // Blauer/Cyan LiDAR-Kristall (Raute)
           g.fillStyle(COLORS.neonCyan, 1);
           g.lineStyle(2 * s, 0xffffff, 1);
           g.beginPath();
@@ -1511,13 +2413,148 @@
           g.fillPath();
           g.strokePath();
         } else if (item.type === 'mate') {
-          // Club-Mate Flasche
           g.fillStyle(COLORS.mateGreen, 1);
           g.fillRoundedRect(proj.x - 9 * s, proj.y - 20 * s, 18 * s, 36 * s, 4 * s);
           g.fillStyle(0xfef08a, 1);
           g.fillRect(proj.x - 9 * s, proj.y - 6 * s, 18 * s, 12 * s);
           g.fillStyle(COLORS.dhbwRed, 1);
           g.fillRect(proj.x - 5 * s, proj.y - 26 * s, 10 * s, 6 * s);
+        } else if (item.type === 'boost') {
+          // KERS Turbo-Blitz
+          g.fillStyle(COLORS.boostOrange, 1);
+          g.lineStyle(2 * s, 0xfef08a, 1);
+          g.beginPath();
+          g.moveTo(proj.x + 4 * s, proj.y - 24 * s);
+          g.lineTo(proj.x - 13 * s, proj.y + 2 * s);
+          g.lineTo(proj.x - 1 * s, proj.y + 2 * s);
+          g.lineTo(proj.x - 6 * s, proj.y + 24 * s);
+          g.lineTo(proj.x + 14 * s, proj.y - 4 * s);
+          g.lineTo(proj.x + 2 * s, proj.y - 4 * s);
+          g.closePath();
+          g.fillPath();
+          g.strokePath();
+        } else if (item.type === 'magnet') {
+          // Hufeisen-Magnet (Lila + Gold)
+          g.lineStyle(7 * s, COLORS.magnetPurple, 1);
+          g.beginPath();
+          g.arc(proj.x, proj.y, 14 * s, Math.PI, 0, false);
+          g.strokePath();
+          g.fillStyle(COLORS.goldEcts, 1);
+          g.fillRect(proj.x - 17 * s, proj.y, 7 * s, 12 * s);
+          g.fillRect(proj.x + 10 * s, proj.y, 7 * s, 12 * s);
+        } else if (item.type === 'repair') {
+          // Grünes Reparatur-Kreuz / Werkzeug-Medikit
+          g.fillStyle(0xffffff, 1);
+          g.fillRoundedRect(proj.x - 16 * s, proj.y - 16 * s, 32 * s, 32 * s, 6 * s);
+          g.fillStyle(0x16a34a, 1);
+          g.fillRect(proj.x - 4 * s, proj.y - 11 * s, 8 * s, 22 * s);
+          g.fillRect(proj.x - 11 * s, proj.y - 4 * s, 22 * s, 8 * s);
+        } else if (item.type === 'emp_cell') {
+          // Blaue EMP-Batteriezelle
+          g.fillStyle(0x0f172a, 1);
+          g.lineStyle(2.5 * s, COLORS.empBlue, 1);
+          g.fillRoundedRect(proj.x - 12 * s, proj.y - 18 * s, 24 * s, 36 * s, 4 * s);
+          g.strokeRoundedRect(proj.x - 12 * s, proj.y - 18 * s, 24 * s, 36 * s, 4 * s);
+          g.fillStyle(COLORS.empBlue, 1);
+          g.fillRect(proj.x - 7 * s, proj.y - 10 * s, 14 * s, 20 * s);
+          g.fillRect(proj.x - 5 * s, proj.y - 23 * s, 10 * s, 5 * s);
+        }
+      }
+
+      drawEnemy(g, enemy) {
+        const hover = enemy.type === 'drone' ? 56 + Math.sin(this.time.now * 0.01 + enemy.phase) * 6 : 0;
+        const proj = this.project(enemy.lane, enemy.z, hover);
+        const groundProj = this.project(enemy.lane, enemy.z, 0);
+        const s = proj.scale;
+        const x = proj.x;
+        const y = proj.y;
+
+        // Bodenschatten
+        g.fillStyle(0x000000, 0.45);
+        g.fillEllipse(groundProj.x, groundProj.groundY, 100 * s, 22 * s);
+
+        if (enemy.type === 'rival_car') {
+          // Gegnerischer Formula-Rennwagen (Blau/Violett + Blinker bei Spurwechsel)
+          g.fillStyle(0x0f172a, 1);
+          g.fillRoundedRect(x - 52 * s, y - 26 * s, 20 * s, 26 * s, 4 * s);
+          g.fillRoundedRect(x + 32 * s, y - 26 * s, 20 * s, 26 * s, 4 * s);
+
+          g.fillStyle(0x6366f1, 1);
+          g.beginPath();
+          g.moveTo(x - 28 * s, y - 7 * s);
+          g.lineTo(x + 28 * s, y - 7 * s);
+          g.lineTo(x + 19 * s, y - 32 * s);
+          g.lineTo(x - 19 * s, y - 32 * s);
+          g.closePath();
+          g.fillPath();
+
+          // Heckflügel & rote Rücklichter
+          g.fillStyle(0x1e1b4b, 1);
+          g.fillRect(x - 38 * s, y - 50 * s, 76 * s, 10 * s);
+          g.fillStyle(0xfef08a, 1);
+          g.fillRect(x - 22 * s, y - 20 * s, 8 * s, 6 * s);
+          g.fillRect(x + 14 * s, y - 20 * s, 8 * s, 6 * s);
+
+          // Warnblinker wenn Rival die Spur wechselt!
+          if (enemy.warningTimer > 0 && Math.floor(this.time.now / 90) % 2 === 0) {
+            const dir = enemy.targetLane > enemy.lane ? 1 : -1;
+            g.fillStyle(0xfbbf24, 1);
+            g.fillTriangle(
+              x + dir * 48 * s, y - 22 * s,
+              x + dir * 32 * s, y - 32 * s,
+              x + dir * 32 * s, y - 12 * s
+            );
+          }
+        } else if (enemy.type === 'drone') {
+          // Autonome Scan-Drohne (hoch genug zum Unterdurchducken!)
+          g.fillStyle(0xef4444, 0.16);
+          g.beginPath();
+          g.moveTo(x - 8 * s, y);
+          g.lineTo(x + 8 * s, y);
+          g.lineTo(groundProj.x + 36 * s, groundProj.groundY);
+          g.lineTo(groundProj.x - 36 * s, groundProj.groundY);
+          g.closePath();
+          g.fillPath();
+
+          // Drohnen-Rotoren & Chassis
+          g.lineStyle(3 * s, 0x94a3b8, 1);
+          g.beginPath();
+          g.moveTo(x - 36 * s, y - 6 * s);
+          g.lineTo(x + 36 * s, y - 6 * s);
+          g.strokePath();
+
+          g.fillStyle(0x1e293b, 1);
+          g.fillRoundedRect(x - 22 * s, y - 16 * s, 44 * s, 20 * s, 6 * s);
+          g.fillStyle(0xef4444, 1);
+          g.fillCircle(x, y - 6 * s, 7 * s);
+          g.fillStyle(0x00f5d4, 0.8);
+          g.fillEllipse(x - 34 * s, y - 8 * s, 22 * s, 5 * s);
+          g.fillEllipse(x + 34 * s, y - 8 * s, 22 * s, 5 * s);
+        } else if (enemy.type === 'sweeper') {
+          // Schwerer Strecken-Service-Truck (Orange/Schwarz)
+          const w = 92 * s;
+          const h = 76 * s;
+          g.fillStyle(0xea580c, 1);
+          g.fillRoundedRect(x - w / 2, y - h, w, h, 8 * s);
+          g.fillStyle(0x0f172a, 1);
+          g.fillRect(x - w / 2 + 8 * s, y - h + 10 * s, w - 16 * s, 22 * s);
+          // Warnleuchten auf dem Dach
+          const flash = Math.floor(this.time.now / 140) % 2 === 0;
+          g.fillStyle(flash ? 0xfacc15 : 0xff6600, 1);
+          g.fillRect(x - 24 * s, y - h - 8 * s, 14 * s, 8 * s);
+          g.fillStyle(!flash ? 0xfacc15 : 0xff6600, 1);
+          g.fillRect(x + 10 * s, y - h - 8 * s, 14 * s, 8 * s);
+          // Rot-weißes Warnschild hinten
+          g.fillStyle(0xffffff, 0.9);
+          g.fillRect(x - 26 * s, y - 22 * s, 52 * s, 10 * s);
+        }
+      }
+
+      drawEmpWaves(g) {
+        for (const w of this.empWaves) {
+          const p = this.project(0, w.z, 12);
+          g.lineStyle(4 * p.scale + 2, COLORS.empBlue, Phaser.Math.Clamp(w.alpha, 0, 1));
+          g.strokeEllipse(p.vanishingX, p.y, p.halfRoadWidth * 2.1, 46 * p.scale + 10);
         }
       }
 
@@ -1527,33 +2564,27 @@
         const x = proj.x;
         const y = proj.groundY;
 
-        // Schatten
         g.fillStyle(0x000000, 0.45);
         g.fillEllipse(x, y, 88 * s, 20 * s);
 
         if (obs.type === 'cones') {
-          // 3er-Reihe orange Pylonen (zum Drüberspringen!)
           this.drawSingleCone(g, x - 26 * s, y, s * 1.15, COLORS.coneOrange);
           this.drawSingleCone(g, x, y, s * 1.15, COLORS.coneOrange);
           this.drawSingleCone(g, x + 26 * s, y, s * 1.15, COLORS.coneOrange);
         } else if (obs.type === 'gate') {
-          // Scrutineering-Schranke (oben balken, unten frei -> Ducken!)
           const postH = 92 * s;
           const barY = y - postH;
 
-          // Zwei Pfosten links & rechts
           g.fillStyle(0x64748b, 1);
           g.fillRect(x - 46 * s, barY, 8 * s, postH);
           g.fillRect(x + 38 * s, barY, 8 * s, postH);
 
-          // Rot-weißer Querbalken oben
           g.fillStyle(COLORS.dhbwRed, 1);
           g.fillRect(x - 48 * s, barY, 96 * s, 26 * s);
           g.fillStyle(0xffffff, 1);
           g.fillRect(x - 24 * s, barY, 16 * s, 26 * s);
           g.fillRect(x + 8 * s, barY, 16 * s, 26 * s);
         } else if (obs.type === 'thesis') {
-          // Riesiger "T3000 Praxisbericht" Blocker (Spur wechseln!)
           const w = 78 * s;
           const h = 88 * s;
           g.fillStyle(0xf8fafc, 1);
@@ -1561,7 +2592,6 @@
           g.fillRoundedRect(x - w / 2, y - h, w, h, 6 * s);
           g.strokeRoundedRect(x - w / 2, y - h, w, h, 6 * s);
 
-          // Roter DHBW-Balken & Textlinien auf dem Dokument
           g.fillStyle(COLORS.dhbwRed, 1);
           g.fillRect(x - w / 2 + 6 * s, y - h + 10 * s, w - 12 * s, 14 * s);
 
@@ -1575,7 +2605,6 @@
             );
           }
         } else if (obs.type === 'segfault') {
-          // Rote digitale SegFault-Glitch-Barriere
           const w = 82 * s;
           const h = 68 * s;
           const jitter = Math.sin(this.time.now * 0.05) * 4 * s;
@@ -1585,7 +2614,6 @@
           g.fillRect(x - w / 2 + jitter, y - h, w, h);
           g.strokeRect(x - w / 2 - jitter, y - h, w, h);
 
-          // Blitz-Linie in der Mitte
           g.lineStyle(2 * s, 0xffffff, 0.9);
           g.beginPath();
           g.moveTo(x - w * 0.35, y - h * 0.5);
@@ -1599,7 +2627,6 @@
         const g = this.carGraphics;
         g.clear();
 
-        // Blinken bei Unverwundbarkeit nach Treffer
         if (this.invulnerableTimer > 0 && Math.floor(this.time.now / 70) % 2 === 0) {
           return;
         }
@@ -1610,30 +2637,34 @@
         const s = proj.scale * 1.08;
         const x = proj.x + this.laneTilt * 35;
         const y = proj.y;
-
-        // Duck-Kompression (Aero-DRS Mode drückt das Chassis optisch tief auf den Asphalt)
         const squashY = this.isDucking ? 0.62 : 1.0;
 
-        // 1. Realistischer Bodenschatten (bleibt am Boden, auch wenn das Auto springt!)
+        // 1. Bodenschatten
         const shadowScale = Math.max(0.55, 1.0 - this.playerY / 260);
         g.fillStyle(0x000000, 0.55);
         g.fillEllipse(groundProj.x, groundProj.groundY + 4, 130 * s * shadowScale, 28 * s * shadowScale);
 
-        // 2. Schutzschild / Autopilot-Aura
-        if (this.isAutopilot) {
+        // 2. Gadget-Auren (Boost / Autopilot / Schild / Magnet)
+        if (this.boostTimer > 0) {
+          g.lineStyle(4, COLORS.boostOrange, 0.9);
+          g.strokeEllipse(x, y - 24 * s, 154 * s, 78 * s * squashY);
+        } else if (this.isAutopilot) {
           g.lineStyle(3, COLORS.neonCyan, 0.85);
           g.strokeEllipse(x, y - 24 * s, 145 * s, 72 * s * squashY);
         } else if (this.hasMateShield) {
           g.lineStyle(3, COLORS.mateGreen, 0.85);
           g.strokeEllipse(x, y - 24 * s, 140 * s, 68 * s * squashY);
         }
+        if (this.magnetTimer > 0) {
+          g.lineStyle(2, COLORS.magnetPurple, 0.7);
+          g.strokeEllipse(x, y - 24 * s, 165 * s, 84 * s * squashY);
+        }
 
-        // 3. Hinterreifen (Breite Slicks, Open-Wheel Look!)
+        // 3. Hinterreifen
         g.fillStyle(0x111317, 1);
         g.fillRoundedRect(x - 62 * s, y - 28 * s * squashY, 24 * s, 30 * s * squashY, 5 * s);
         g.fillRoundedRect(x + 38 * s, y - 28 * s * squashY, 24 * s, 30 * s * squashY, 5 * s);
 
-        // Reifen-Profil-Highlight
         g.fillStyle(0x334155, 1);
         g.fillRect(x - 56 * s, y - 24 * s * squashY, 5 * s, 22 * s * squashY);
         g.fillRect(x + 51 * s, y - 24 * s * squashY, 5 * s, 22 * s * squashY);
@@ -1647,7 +2678,7 @@
         g.lineTo(x + 20 * s, y - 20 * s * squashY);
         g.strokePath();
 
-        // 5. Monocoque & Seitenkästen (DHBW Rot & Grau)
+        // 5. Monocoque & Seitenkästen (DHBW Rot)
         g.fillStyle(COLORS.dhbwRed, 1);
         g.beginPath();
         g.moveTo(x - 32 * s, y - 8 * s * squashY);
@@ -1657,18 +2688,15 @@
         g.closePath();
         g.fillPath();
 
-        // Grauer DHBW-Designstreifen & Diffusor unten
         g.fillStyle(0x1e293b, 1);
         g.fillRect(x - 26 * s, y - 10 * s * squashY, 52 * s, 7 * s * squashY);
 
-        // Regenlicht / HV-Status-LED hinten in der Mitte (Formula Student Pflicht!)
-        const ledColor = this.isAutopilot ? COLORS.neonCyan : 0xff1e42;
+        const ledColor = this.boostTimer > 0 ? COLORS.boostOrange : this.isAutopilot ? COLORS.neonCyan : 0xff1e42;
         g.fillStyle(ledColor, 1);
         g.fillRect(x - 5 * s, y - 18 * s * squashY, 10 * s, 7 * s * squashY);
 
-        // 6. Fahrerhelm & Überrollbügel (Main Hoop)
+        // 6. Fahrerhelm & Überrollbügel
         if (!this.isDucking) {
-          // Überrollbügel
           g.lineStyle(4 * s, 0x0f172a, 1);
           g.beginPath();
           g.moveTo(x - 12 * s, y - 33 * s);
@@ -1677,22 +2705,18 @@
           g.lineTo(x + 12 * s, y - 33 * s);
           g.strokePath();
 
-          // Fahrerhelm
           g.fillStyle(0xffffff, 1);
           g.fillCircle(x, y - 39 * s, 10 * s);
           g.fillStyle(COLORS.dhbwRed, 1);
           g.fillRect(x - 7 * s, y - 41 * s, 14 * s, 4 * s);
         }
 
-        // 7. Großer Carbon-Heckflügel (Multi-Element Wing!)
+        // 7. Carbon-Heckflügel
         const wingY = y - (this.isDucking ? 34 : 54) * s;
-
-        // Endplates links und rechts (mit DHBW Rot)
         g.fillStyle(COLORS.dhbwDarkRed, 1);
         g.fillRect(x - 46 * s, wingY - 12 * s * squashY, 5 * s, 26 * s * squashY);
         g.fillRect(x + 41 * s, wingY - 12 * s * squashY, 5 * s, 26 * s * squashY);
 
-        // Flügel-Elemente (Carbon-Schwarz + weißer Akzent)
         g.fillStyle(0x0f172a, 1);
         g.fillRect(x - 43 * s, wingY - 8 * s * squashY, 86 * s, 7 * s * squashY);
         g.fillStyle(COLORS.dhbwRed, 1);
@@ -1710,13 +2734,60 @@
         }
       }
 
+      drawWeatherEffects(horizonY) {
+        const wg = this.weatherGraphics;
+        wg.clear();
+
+        if (this.weather.id === 'RAIN') {
+          wg.lineStyle(1.5, 0x7dd3fc, 0.45);
+          for (const wp of this.weatherParticles) {
+            wg.beginPath();
+            wg.moveTo(wp.x, wp.y);
+            wg.lineTo(wp.x - 4, wp.y + wp.len);
+            wg.strokePath();
+          }
+        } else if (this.weather.id === 'WIND') {
+          wg.lineStyle(2, 0xe2e8f0, 0.28);
+          for (const wp of this.weatherParticles) {
+            wg.beginPath();
+            wg.moveTo(wp.x, wp.y);
+            wg.lineTo(wp.x + this.windDirection * wp.len * 2.4, wp.y + 2);
+            wg.strokePath();
+          }
+        } else if (this.weather.id === 'ICE') {
+          wg.fillStyle(0xe0f2fe, 0.65);
+          for (const wp of this.weatherParticles) {
+            wg.fillCircle(wp.x, wp.y, 2.2);
+          }
+        } else if (this.weather.id === 'FOG') {
+          wg.fillStyle(0xcbd5e1, 0.18);
+          wg.fillRect(0, horizonY - 25, GAME_CONFIG.width, 130);
+          wg.fillStyle(0xcbd5e1, 0.12);
+          wg.fillRect(0, horizonY + 80, GAME_CONFIG.width, 110);
+          wg.fillStyle(0xe2e8f0, 0.08);
+          wg.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+        }
+      }
+
       updateUI() {
         const distMeters = Math.floor(this.distance);
         this.scoreText.setText(`STRECKE: ${distMeters} m`);
         this.ectsText.setText(`ECTS: ${this.ectsCollected}  (x${this.combo})`);
 
-        const hearts = '❤️'.repeat(Math.max(0, this.lives)) + '🖤'.repeat(Math.max(0, 3 - this.lives));
+        const hearts =
+          '❤️'.repeat(Math.max(0, this.lives)) +
+          '🖤'.repeat(Math.max(0, this.maxLives - this.lives));
         this.livesText.setText(`CHASSIS: ${hearts}`);
+
+        // Sektor & Wetter-Status
+        const b = BIOMES[this.currentBiomeIndex];
+        this.biomeBadgeText.setText(`🗺️ ${b.shortName.toUpperCase()}`);
+        this.weatherBadgeText.setText(`${this.weather.label}  |  ${this.weather.surfaceLabel}`);
+        this.weatherBadgeText.setColor(this.weather.color);
+
+        // EMP Badge
+        this.empBtn.setText(`💥 [E] EMP: ${this.empCharges}`);
+        this.empBtn.setColor(this.empCharges > 0 ? '#38bdf8' : '#64748b');
 
         // LiDAR Ladebalken
         const pct = Math.floor(this.lidarCharge);
@@ -1730,7 +2801,7 @@
         this.lidarBarFill.fillStyle(this.isAutopilot ? COLORS.neonCyan : 0x0088ff, 1);
         this.lidarBarFill.fillRoundedRect(
           GAME_CONFIG.width - 280,
-          48,
+          46,
           (248 * pct) / 100,
           16,
           6
@@ -1739,6 +2810,9 @@
         if (this.invertedControlsTimer > 0) {
           this.statusBadgeText.setText('STATUS: ⚠️ SEGFAULT (INVERTIERT!)');
           this.statusBadgeText.setColor('#ff2a55');
+        } else if (this.boostTimer > 0) {
+          this.statusBadgeText.setText(`STATUS: ⚡ KERS-BOOST (${this.boostTimer.toFixed(1)}s)`);
+          this.statusBadgeText.setColor('#ff7b00');
         } else if (this.hasMateShield) {
           this.statusBadgeText.setText('STATUS: 🧪 CLUB-MATE SCHILD AKTIV');
           this.statusBadgeText.setColor('#80ed99');
@@ -1749,6 +2823,12 @@
           this.statusBadgeText.setText('STATUS: MANUELL (DHBW-RACING)');
           this.statusBadgeText.setColor('#94a3b8');
         }
+
+        const activeGadgets = [];
+        if (this.magnetTimer > 0) activeGadgets.push(`🧲 ${this.magnetTimer.toFixed(1)}s`);
+        if (this.boostTimer > 0) activeGadgets.push(`⚡ ${this.boostTimer.toFixed(1)}s`);
+        if (this.hasMateShield) activeGadgets.push('🧪 Schild');
+        this.gadgetBadgeText.setText(`GADGETS: ${activeGadgets.length ? activeGadgets.join(' | ') : '—'}`);
       }
 
       triggerGameOver() {
@@ -1756,21 +2836,24 @@
         soundEngine.stopMotor();
 
         const finalDistance = Math.floor(this.distance);
-        const totalScore = finalDistance + this.ectsCollected * 15;
+        const kersBonusEcts = Math.floor(this.ectsCollected * ((this.upgrades.kers || 0) * 0.1));
+        const earnedEcts = this.ectsCollected + kersBonusEcts;
+        const totalScore = finalDistance + earnedEcts * 15;
 
-        const prevHigh = parseInt(localStorage.getItem('dhbw_fs_highscore') || '0', 10);
+        const prevHigh = SaveSystem.getHighScore();
         const isNewRecord = totalScore > prevHigh;
         if (isNewRecord) {
-          localStorage.setItem('dhbw_fs_highscore', totalScore.toString());
+          SaveSystem.setHighScore(totalScore);
         }
 
-        const prevEcts = parseInt(localStorage.getItem('dhbw_fs_total_ects') || '0', 10);
-        localStorage.setItem('dhbw_fs_total_ects', (prevEcts + this.ectsCollected).toString());
+        SaveSystem.addEcts(earnedEcts);
 
         this.time.delayedCall(450, () => {
           this.scene.start('GameOverScene', {
             distance: finalDistance,
-            ects: this.ectsCollected,
+            ects: earnedEcts,
+            bonusEcts: kersBonusEcts,
+            sector: BIOMES[this.currentBiomeIndex].shortName,
             totalScore: totalScore,
             highScore: Math.max(totalScore, prevHigh),
             isNewRecord: isNewRecord
@@ -1780,7 +2863,7 @@
     }
 
     // ============================================================================
-    // SZENE 3: GAMEOVERSCENE (Scrutineering-Auswertung & Neustart)
+    // SZENE 3: GAMEOVERSCENE (Scrutineering-Auswertung & Werkstatt-Zugang)
     // ============================================================================
     class GameOverScene extends Phaser.Scene {
       constructor() {
@@ -1791,6 +2874,8 @@
         this.runData = data || {
           distance: 0,
           ects: 0,
+          bonusEcts: 0,
+          sector: 'DHBW / Hockenheim',
           totalScore: 0,
           highScore: 0,
           isNewRecord: false
@@ -1805,10 +2890,10 @@
         // Rahmenkarte
         g.fillStyle(0x131a29, 1);
         g.lineStyle(3, COLORS.dhbwRed, 1);
-        g.fillRoundedRect(180, 68, 600, 512, 14);
-        g.strokeRoundedRect(180, 68, 600, 512, 14);
+        g.fillRoundedRect(160, 56, 640, 536, 14);
+        g.strokeRoundedRect(160, 56, 640, 536, 14);
 
-        this.add.text(GAME_CONFIG.width / 2, 114, 'DNF – DID NOT FINISH!', {
+        this.add.text(GAME_CONFIG.width / 2, 102, 'DNF – DID NOT FINISH!', {
           fontSize: '40px',
           fontWeight: '900',
           color: '#e2001a'
@@ -1816,8 +2901,8 @@
 
         this.add.text(
           GAME_CONFIG.width / 2,
-          156,
-          'Scrutineering & Prüfungsamt haben den Lauf gestoppt.',
+          144,
+          `Erreichter Sektor: ${this.runData.sector || 'DHBW / Hockenheim'}`,
           {
             fontSize: '16px',
             color: '#94a3b8'
@@ -1825,29 +2910,34 @@
         ).setOrigin(0.5);
 
         if (this.runData.isNewRecord) {
-          this.add.text(GAME_CONFIG.width / 2, 198, '🎉 NEUER STRECKENREKORD AM HOCKENHEIMRING! 🎉', {
+          this.add.text(GAME_CONFIG.width / 2, 182, '🎉 NEUER STRECKENREKORD! 🎉', {
             fontSize: '18px',
             fontWeight: 'bold',
             color: '#00f5d4'
           }).setOrigin(0.5);
         }
 
-        // Statistik-Übersicht
+        const ectsLabel =
+          this.runData.bonusEcts > 0
+            ? `${this.runData.ects} ECTS (+${this.runData.bonusEcts} KERS)`
+            : `${this.runData.ects} ECTS`;
+
         const stats = [
           { label: 'Zurückgelegte Strecke:', val: `${this.runData.distance} m`, color: '#ffffff' },
-          { label: 'Gesammelte ECTS-Credits:', val: `${this.runData.ects} ECTS`, color: '#ffd166' },
-          { label: 'Gesamtpunktzahl (Strecke + ECTS):', val: `${this.runData.totalScore} Pkt.`, color: '#00f5d4' },
+          { label: 'Verdiente ECTS-Credits:', val: ectsLabel, color: '#ffd166' },
+          { label: 'Gesamt-ECTS-Konto:', val: `${SaveSystem.getTotalEcts()} ECTS`, color: '#80ed99' },
+          { label: 'Gesamtpunktzahl:', val: `${this.runData.totalScore} Pkt.`, color: '#00f5d4' },
           { label: 'All-Time Highscore:', val: `${this.runData.highScore} Pkt.`, color: '#e2001a' }
         ];
 
         stats.forEach((st, i) => {
-          const yPos = 248 + i * 42;
-          this.add.text(230, yPos, st.label, {
-            fontSize: '18px',
+          const yPos = 222 + i * 38;
+          this.add.text(205, yPos, st.label, {
+            fontSize: '17px',
             color: '#cbd5e1'
           });
-          this.add.text(730, yPos, st.val, {
-            fontSize: '20px',
+          this.add.text(755, yPos, st.val, {
+            fontSize: '18px',
             fontWeight: 'bold',
             color: st.color
           }).setOrigin(1, 0);
@@ -1856,10 +2946,10 @@
         // Restart Button
         const restartBtn = this.add.text(
           GAME_CONFIG.width / 2,
-          466,
+          448,
           '🔄 NEUER RUN [LEERTASTE]',
           {
-            fontSize: '22px',
+            fontSize: '21px',
             fontWeight: 'bold',
             color: '#ffffff',
             backgroundColor: '#e2001a',
@@ -1867,17 +2957,30 @@
           }
         ).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
-        // Zurück zum Hauptmenü Button (ESC)
+        // Werkstatt & Hauptmenü Buttons nebeneinander
+        const shopBtn = this.add.text(
+          345,
+          520,
+          '🔧 WERKSTATT [U]',
+          {
+            fontSize: '16px',
+            fontWeight: 'bold',
+            color: '#00f5d4',
+            backgroundColor: '#132a33',
+            padding: { x: 20, y: 10 }
+          }
+        ).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
         const menuBtn = this.add.text(
-          GAME_CONFIG.width / 2,
-          528,
+          615,
+          520,
           '🏠 HAUPTMENÜ [ESC]',
           {
             fontSize: '16px',
             fontWeight: 'bold',
             color: '#cbd5e1',
             backgroundColor: '#1e293b',
-            padding: { x: 22, y: 10 }
+            padding: { x: 20, y: 10 }
           }
         ).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -1885,16 +2988,21 @@
           soundEngine.playPowerup();
           this.scene.start('GameScene');
         };
-
+        const openShop = () => {
+          soundEngine.playLaneSwitch();
+          this.scene.start('ShopScene');
+        };
         const backToMenu = () => {
           soundEngine.playLaneSwitch();
           this.scene.start('BootScene');
         };
 
         restartBtn.on('pointerdown', restart);
+        shopBtn.on('pointerdown', openShop);
         menuBtn.on('pointerdown', backToMenu);
         this.input.keyboard.once('keydown-SPACE', restart);
         this.input.keyboard.once('keydown-ENTER', restart);
+        this.input.keyboard.once('keydown-U', openShop);
         this.input.keyboard.once('keydown-ESC', backToMenu);
       }
     }
@@ -1912,7 +3020,7 @@
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH
       },
-      scene: [BootScene, GameScene, GameOverScene]
+      scene: [BootScene, ShopScene, GameScene, GameOverScene]
     };
 
     const game = new Phaser.Game(config);
