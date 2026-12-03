@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DHBW Driverless: Cone Surfer | Formula Student Edition</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #0b0e14;
+      color: #ffffff;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #game-container {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      box-shadow: 0 0 40px rgba(226, 0, 26, 0.35);
+      border-radius: 8px;
+    }
+  </style>
+  <!-- Phaser 3 via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * DHBW DRIVERLESS: CONE SURFER (Formula Student Edition)
+     * ============================================================================
+     * Pseudo-3D Endless Runner im Subway-Surfers-Stil.
+     * Entwickelt mit Phaser 3 (Single-File, ohne externe Assets).
+     * Features:
+     * - 3D-Perspektivprojektion (Fluchtpunkt-Kamera, Z-Depth-Sorting, Schatten)
+     * - 3 Spuren + Springen (Pneumatik-Lift) + Ducken (Aero-DRS-Mode)
+     * - DHBW / Informatik & Formula Student Hindernisse & Power-Ups
+     * - WebAudio Synthesizer (E-Motor-Frequenz, Münz-Sound, Crash, Autopilot)
+     * - Highscore & ECTS-Gesamtkonto in localStorage
+     */
+
+    // ============================================================================
+    // GLOBALE KONFIGURATION & KONSTANTEN
+    // ============================================================================
+    const GAME_CONFIG = {
+      width: 960,
+      height: 640,
+      horizonY: 225,          // Y-Position des Horizonts
+      groundBottomY: 640,     // Untere Bildschirmkante
+      vanishingX: 480,        // Fluchtpunkt X (Bildschirmmitte)
+      roadTopHalfWidth: 55,   // Halbe Straßenbreite am Horizont
+      roadBottomHalfWidth: 380, // Halbe Straßenbreite ganz vorne
+      maxZ: 1.0,              // 1.0 = Horizont, 0.0 = Kamera / Spieler
+      playerZ: 0.11,          // Z-Position des Formula-Student-Boliden
+      baseSpeed: 0.42,        // Startgeschwindigkeit (Z-Einheiten pro Sekunde)
+      maxSpeed: 1.15,         // Maximale Endgeschwindigkeit
+      laneCount: 3,           // -1 (Links), 0 (Mitte), 1 (Rechts)
+      gravity: 2600,          // Schwerkraft für Sprung
+      jumpVelocity: 840,      // Sprungkraft
+      duckDuration: 0.65      // Dauer des Duckens in Sekunden
+    };
+
+    // DHBW & Formula Student Farbpalette
+    const COLORS = {
+      skyTop: 0x0d1321,
+      skyHorizon: 0x1d2d44,
+      dhbwRed: 0xe2001a,
+      dhbwDarkRed: 0x9e0012,
+      dhbwGrey: 0x5c6770,
+      asphaltDark: 0x1e2229,
+      asphaltLight: 0x262b34,
+      curbRed: 0xe2001a,
+      curbWhite: 0xf1f5f9,
+      coneBlue: 0x0088ff,
+      coneYellow: 0xffcc00,
+      coneOrange: 0xff6600,
+      neonCyan: 0x00f5d4,
+      goldEcts: 0xffd166,
+      mateGreen: 0x80ed99,
+      glitchRed: 0xff2a55
+    };
+
+    // ============================================================================
+    // PROZEDURALER WEB-AUDIO SYNTHESIZER (Keine Audio-Dateien nötig!)
+    // ============================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.motorOsc = null;
+        this.motorGain = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      startMotor() {
+        if (this.muted) return;
+        this.init();
+        this.stopMotor();
+
+        this.motorOsc = this.ctx.createOscillator();
+        this.motorGain = this.ctx.createGain();
+
+        // Typisches E-Motor / Inverter-Surren eines Formula Student Electric Cars
+        this.motorOsc.type = 'sawtooth';
+        this.motorOsc.frequency.setValueAtTime(95, this.ctx.currentTime);
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(320, this.ctx.currentTime);
+
+        this.motorGain.gain.setValueAtTime(0.035, this.ctx.currentTime);
+
+        this.motorOsc.connect(filter);
+        filter.connect(this.motorGain);
+        this.motorGain.connect(this.ctx.destination);
+
+        this.motorOsc.start();
+      }
+
+      updateMotorPitch(speedRatio, isAutopilot) {
+        if (!this.motorOsc || !this.ctx || this.muted) return;
+        const baseFreq = isAutopilot ? 190 : 90;
+        const targetFreq = baseFreq + speedRatio * 140;
+        this.motorOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
+      }
+
+      stopMotor() {
+        if (this.motorOsc) {
+          try {
+            this.motorOsc.stop();
+            this.motorOsc.disconnect();
+          } catch (e) {}
+          this.motorOsc = null;
+        }
+      }
+
+      playTone(freqStart, freqEnd, duration, type = 'sine', volume = 0.12) {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        if (freqEnd !== freqStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+        }
+
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      playLaneSwitch() {
+        this.playTone(220, 340, 0.09, 'triangle', 0.08);
+      }
+
+      playJump() {
+        this.playTone(180, 520, 0.22, 'sine', 0.14);
+      }
+
+      playDuck() {
+        this.playTone(320, 130, 0.18, 'triangle', 0.11);
+      }
+
+      playCollectEcts() {
+        this.playTone(880, 1320, 0.12, 'sine', 0.1);
+      }
+
+      playCollectLidar() {
+        this.playTone(540, 1080, 0.18, 'triangle', 0.13);
+      }
+
+      playPowerup() {
+        this.playTone(440, 880, 0.12, 'square', 0.09);
+        setTimeout(() => this.playTone(660, 1320, 0.22, 'square', 0.09), 90);
+      }
+
+      playHit() {
+        this.playTone(160, 42, 0.35, 'sawtooth', 0.22);
+      }
+    }
+
+    const soundEngine = new SoundEngine();
+
+    // ============================================================================
+    // 3D-PERSPEKTIV-HELPER (Subway-Surfers-Fluchtpunkt-Mathematik)
+    // ============================================================================
+    const Perspective = {
+      /**
+       * Wandelt Z (0 = vorne, 1 = Horizont) in nicht-lineare Bildschirm-Tiefe um,
+       * damit Objekte am Horizont langsam und vorne rasant auf den Spieler zukommen.
+       * Unterstützt dynamische Kamera-Verschiebung (Parallax bei Spurwechsel & Sprung).
+       */
+      project(lane, z, heightOffset = 0, cameraOffsetX = 0, cameraOffsetY = 0) {
+        // Perspektivische Verzerrung (1 / z Kurve angenähert)
+        const clampedZ = Phaser.Math.Clamp(z, 0.001, 1.0);
+        const depth = Math.pow(1.0 - clampedZ, 1.85);
+
+        const horizonY = GAME_CONFIG.horizonY + cameraOffsetY;
+        const vanishingX = GAME_CONFIG.vanishingX + cameraOffsetX * (1.0 - depth * 0.45);
+
+        const screenY = Phaser.Math.Linear(
+          horizonY,
+          GAME_CONFIG.groundBottomY,
+          depth
+        );
+
+        const halfRoadWidth = Phaser.Math.Linear(
+          GAME_CONFIG.roadTopHalfWidth,
+          GAME_CONFIG.roadBottomHalfWidth,
+          depth
+        );
+
+        // Spurbreite ist 1/3 der gesamten Straßenbreite (also 2/3 von halfRoadWidth)
+        const laneSpacing = halfRoadWidth * 0.64;
+        const screenX = vanishingX + lane * laneSpacing;
+
+        // Skalierungsfaktor für Sprites/Shapes
+        const scale = Phaser.Math.Linear(0.11, 1.28, depth);
+
+        return {
+          x: screenX,
+          y: screenY - heightOffset * scale,
+          groundY: screenY,
+          scale: scale,
+          halfRoadWidth: halfRoadWidth,
+          depth: depth,
+          vanishingX: vanishingX
+        };
+      }
+    };
+
+    // ============================================================================
+    // SZENE 1: BOOTSCENE (Initialisierung, Speicherstand & Startbildschirm)
+    // ============================================================================
+    class BootScene extends Phaser.Scene {
+      constructor() {
+        super({ key: 'BootScene' });
+      }
+
+      create() {
+        // Highscore & Gesamt-ECTS aus localStorage laden
+        const highScore = parseInt(localStorage.getItem('dhbw_fs_highscore') || '0', 10);
+        const totalEcts = parseInt(localStorage.getItem('dhbw_fs_total_ects') || '0', 10);
+
+        this.bgScroll = 0;
+        this.bgGraphics = this.add.graphics();
+        this.drawAnimatedMenuBackground(0);
+
+        // DHBW Badge oben
+        const badgeBg = this.add.graphics();
+        badgeBg.fillStyle(COLORS.dhbwRed, 1);
+        badgeBg.fillRoundedRect(GAME_CONFIG.width / 2 - 150, 28, 300, 34, 6);
+
+        this.add.text(GAME_CONFIG.width / 2, 45, 'DHBW FORMULA STUDENT TEAM', {
+          fontSize: '14px',
+          fontWeight: 'bold',
+          color: '#ffffff',
+          letterSpacing: 1.5
+        }).setOrigin(0.5);
+
+        // Haupttitel
+        this.add.text(GAME_CONFIG.width / 2, 102, 'DRIVERLESS:', {
+          fontSize: '42px',
+          fontWeight: '900',
+          color: '#ffffff'
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_CONFIG.width / 2, 152, 'CONE SURFER 3D', {
+          fontSize: '52px',
+          fontWeight: '900',
+          color: '#e2001a',
+          stroke: '#ffffff',
+          strokeThickness: 2
+        }).setOrigin(0.5);
+
+        // Info-Box für Steuerung & Spielmechanik
+        const card = this.add.graphics();
+        card.fillStyle(0x111724, 0.9);
+        card.lineStyle(2, 0x334155, 1);
+        card.fillRoundedRect(150, 236, 660, 256, 12);
+        card.strokeRoundedRect(150, 236, 660, 256, 12);
+
+        this.add.text(GAME_CONFIG.width / 2, 260, 'TRACKDRIVE-BRIEFING & STEUERUNG', {
+          fontSize: '18px',
+          fontWeight: 'bold',
+          color: '#00f5d4'
+        }).setOrigin(0.5);
+
+        const instructions = [
+          '⬅️ / ➡️  oder  A / D   :  Spur wechseln (Blau/Gelb Pylonen-Kurs)',
+          '⬆️  oder  W / SPACE    :  Pneumatik-Sprung (über Pylonen-Stapel)',
+          '⬇️  oder  S            :  Aero-DRS Ducken (unter Scrutineering-Schranken)',
+          '⎋  ESC                :  Pause / Menü öffnen',
+          '🪙 ECTS-Credits        :  Punkte-Multiplikator & Highscore',
+          '💎 LiDAR-Datenpunkte   :  Lädt den KI-Autopiloten (Unverwundbar + Magnet!)',
+          '🧪 Club-Mate           :  Nachtschicht-Schild (fängt 1 Crash ab)'
+        ];
+
+        instructions.forEach((line, idx) => {
+          this.add.text(195, 290 + idx * 27, line, {
+            fontSize: '15px',
+            color: '#e2e8f0'
+          });
+        });
+
+        // Highscore & ECTS Anzeige
+        this.add.text(
+          GAME_CONFIG.width / 2,
+          518,
+          `🏆 HIGHSCORE: ${highScore} m    |    🎓 GESAMMELTE ECTS: ${totalEcts}`,
+          {
+            fontSize: '18px',
+            fontWeight: 'bold',
+            color: '#ffd166'
+          }
+        ).setOrigin(0.5);
+
+        // Pulsierender Start-Button / Prompt
+        const startText = this.add.text(
+          GAME_CONFIG.width / 2,
+          576,
+          '▶ DRÜCKE [LEERTASTE] ODER KLICKE FÜR DEN TRACKDRIVE-START',
+          {
+            fontSize: '20px',
+            fontWeight: 'bold',
+            color: '#ffffff',
+            backgroundColor: '#e2001a',
+            padding: { x: 22, y: 12 }
+          }
+        ).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        this.tweens.add({
+          targets: startText,
+          scale: 1.04,
+          duration: 650,
+          yoyo: true,
+          repeat: -1
+        });
+
+        const startGame = () => {
+          soundEngine.init();
+          soundEngine.playPowerup();
+          this.scene.start('GameScene');
+        };
+
+        startText.on('pointerdown', startGame);
+        this.input.keyboard.once('keydown-SPACE', startGame);
+        this.input.keyboard.once('keydown-ENTER', startGame);
+      }
+
+      update(time, delta) {
+        this.bgScroll = (this.bgScroll + (delta / 1000) * 0.65) % 1.0;
+        this.drawAnimatedMenuBackground(time);
+      }
+
+      drawAnimatedMenuBackground(time) {
+        const g = this.bgGraphics;
+        g.clear();
+
+        // Hintergrund-Farbverlauf (Nachtrennen / Hockenheim-Flutlicht)
+        g.fillGradientStyle(0x090d16, 0x090d16, 0x1b263b, 0x1b263b, 1);
+        g.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+        const sway = Math.sin(time * 0.0008) * 18;
+
+        // Dekorative Perspektiv-Linien im Hintergrund
+        g.lineStyle(2, COLORS.dhbwRed, 0.25);
+        for (let i = -6; i <= 6; i++) {
+          g.beginPath();
+          g.moveTo(GAME_CONFIG.vanishingX + sway * 0.4 + i * 25, GAME_CONFIG.horizonY);
+          g.lineTo(GAME_CONFIG.vanishingX + sway + i * 160, GAME_CONFIG.height);
+          g.strokePath();
+        }
+
+        // Bewegende horizontale Tiefenlinien für Speed-Effekt im Menü
+        for (let i = 0; i < 10; i++) {
+          const t = (i / 10 + this.bgScroll) % 1.0;
+          const depth = Math.pow(t, 2.0);
+          const y = Phaser.Math.Linear(GAME_CONFIG.horizonY, GAME_CONFIG.height, depth);
+          g.lineStyle(1.5, COLORS.dhbwRed, 0.12 + depth * 0.28);
+          g.beginPath();
+          g.moveTo(0, y);
+          g.lineTo(GAME_CONFIG.width, y);
+          g.strokePath();
+        }
+
+        // Horizont-Leuchtstreifen
+        g.fillStyle(COLORS.dhbwRed, 0.8);
+        g.fillRect(0, GAME_CONFIG.horizonY - 2, GAME_CONFIG.width, 4);
+      }
+    }
+
+    // ============================================================================
+    // SZENE 2: GAMESCENE (Hauptspiel mit 3D-Tunnel, Bolide, Obstacles & KI)
+    // ============================================================================
+    class GameScene extends Phaser.Scene {
+      constructor() {
+        super({ key: 'GameScene' });
+      }
+
+      create() {
+        // Spielzustand zurücksetzen
+        this.distance = 0;
+        this.ectsCollected = 0;
+        this.combo = 1;
+        this.comboTimer = 0;
+        this.speed = GAME_CONFIG.baseSpeed;
+        this.roadScroll = 0;
+        this.isGameOver = false;
+        this.isPaused = false;
+
+        // Dynamische Kamera-Parallax-Werte
+        this.cameraOffsetX = 0;
+        this.cameraOffsetY = 0;
+
+        // Spieler-Zustand
+        this.currentLane = 0;       // -1, 0, 1
+        this.visualLane = 0;        // Sanft interpolierte Spurposition
+        this.laneTilt = 0;          // Neigung des Boliden beim Lenken
+        this.playerY = 0;           // Sprunghöhe über Asphalt
+        this.playerVelY = 0;
+        this.isJumping = false;
+        this.isDucking = false;
+        this.duckTimer = 0;
+
+        // Power-Up & Debuff-Zustände
+        this.lidarCharge = 0;       // 0 bis 100
+        this.isAutopilot = false;
+        this.autopilotTimer = 0;
+        this.hasMateShield = false;
+        this.invertedControlsTimer = 0; // SegFault Glitch Effekt
+        this.invulnerableTimer = 0;     // Kurze Unverwundbarkeit nach Treffer
+        this.lives = 3;
+
+        // Entitäten-Arrays
+        this.obstacles = [];
+        this.collectibles = [];
+        this.particles = [];
+        this.roadsidePylons = [];
+        this.tracksideScenery = [];
+        this.spawnTimer = 0;
+
+        // Sterne & Nachtwolken für Parallax-Himmel
+        this.stars = Array.from({ length: 36 }, (_, i) => ({
+          x: (i * 97 + 43) % (GAME_CONFIG.width + 120) - 60,
+          y: 12 + ((i * 53) % (GAME_CONFIG.horizonY - 45)),
+          size: (i % 3 === 0) ? 2 : 1.3,
+          phase: i * 0.7
+        }));
+
+        this.clouds = Array.from({ length: 6 }, (_, i) => ({
+          x: i * 190 - 40,
+          y: 44 + (i % 3) * 34,
+          w: 120 + (i % 3) * 45,
+          h: 22 + (i % 2) * 10,
+          speed: 8 + (i % 3) * 5,
+          alpha: 0.14 + (i % 2) * 0.06
+        }));
+
+        // Dekorative Streckenbegrenzungs-Pylonen initialisieren (wie im FS Trackdrive!)
+        for (let i = 0; i < 18; i++) {
+          this.roadsidePylons.push({
+            z: i / 18
+          });
+        }
+
+        // Mitbewegte 3D-Streckenumgebung (Flutlichter, Werbebanden, Bäume, Tribünen)
+        const sceneryTypes = ['floodlight', 'banner', 'tree', 'grandstand'];
+        for (let i = 0; i < 10; i++) {
+          this.tracksideScenery.push({
+            z: (i + 0.5) / 10,
+            type: sceneryTypes[i % sceneryTypes.length],
+            index: i
+          });
+        }
+
+        // Haupt-Graphics-Layer für 3D-Rendering
+        this.worldGraphics = this.add.graphics();
+        this.carGraphics = this.add.graphics();
+        this.fxGraphics = this.add.graphics();
+
+        // HUD / UI & Pause-Menü aufbauen
+        this.createUI();
+        this.createPauseUI();
+
+        // Steuerung einrichten
+        this.setupInputs();
+
+        // E-Motor Sound starten & sauberes Aufräumen bei Szenenwechsel
+        soundEngine.startMotor();
+        this.events.once('shutdown', () => {
+          soundEngine.stopMotor();
+          this.tweens.resumeAll();
+        });
+      }
+
+      project(lane, z, heightOffset = 0) {
+        return Perspective.project(lane, z, heightOffset, this.cameraOffsetX, this.cameraOffsetY);
+      }
+
+      createUI() {
+        // Oben links: Distanz & ECTS
+        const hudBg = this.add.graphics();
+        hudBg.fillStyle(0x0b0e14, 0.78);
+        hudBg.lineStyle(1, 0x334155, 0.9);
+        hudBg.fillRoundedRect(16, 14, 270, 96, 8);
+        hudBg.strokeRoundedRect(16, 14, 270, 96, 8);
+
+        this.scoreText = this.add.text(30, 24, 'STRECKE: 0 m', {
+          fontSize: '20px',
+          fontWeight: 'bold',
+          color: '#ffffff'
+        });
+
+        this.ectsText = this.add.text(30, 52, 'ECTS: 0  (x1)', {
+          fontSize: '17px',
+          fontWeight: 'bold',
+          color: '#ffd166'
+        });
+
+        this.livesText = this.add.text(30, 78, 'CHASSIS: ❤️❤️❤️', {
+          fontSize: '16px',
+          color: '#f8fafc'
+        });
+
+        // Oben Mitte: Klickbarer ESC-Pause-Hinweis
+        this.pauseBtn = this.add.text(GAME_CONFIG.width / 2, 28, '⏸ [ESC] PAUSE', {
+          fontSize: '13px',
+          fontWeight: 'bold',
+          color: '#cbd5e1',
+          backgroundColor: '#0b0e14',
+          padding: { x: 12, y: 6 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        this.pauseBtn.on('pointerdown', () => {
+          if (!this.isGameOver) this.togglePause();
+        });
+
+        // Oben rechts: LiDAR KI-Autopilot Leiste & Status
+        const rightBg = this.add.graphics();
+        rightBg.fillStyle(0x0b0e14, 0.78);
+        rightBg.lineStyle(1, 0x334155, 0.9);
+        rightBg.fillRoundedRect(GAME_CONFIG.width - 296, 14, 280, 96, 8);
+        rightBg.strokeRoundedRect(GAME_CONFIG.width - 296, 14, 280, 96, 8);
+
+        this.lidarLabel = this.add.text(GAME_CONFIG.width - 280, 24, '🤖 LiDAR KI-AUTOPILOT: 0%', {
+          fontSize: '14px',
+          fontWeight: 'bold',
+          color: '#00f5d4'
+        });
+
+        this.lidarBarBg = this.add.graphics();
+        this.lidarBarBg.fillStyle(0x1e293b, 1);
+        this.lidarBarBg.fillRoundedRect(GAME_CONFIG.width - 280, 48, 248, 16, 6);
+
+        this.lidarBarFill = this.add.graphics();
+
+        this.statusBadgeText = this.add.text(
+          GAME_CONFIG.width - 280,
+          74,
+          'STATUS: MANUELL (DHBW-RACING)',
+          {
+            fontSize: '13px',
+            fontWeight: 'bold',
+            color: '#94a3b8'
+          }
+        );
+
+        // Floating Banner für Ereignisse (z.B. "AUTOPILOT AKTIV!", "SEGFAULT!")
+        this.bannerText = this.add.text(GAME_CONFIG.width / 2, 145, '', {
+          fontSize: '26px',
+          fontWeight: '900',
+          color: '#00f5d4',
+          stroke: '#000000',
+          strokeThickness: 5
+        }).setOrigin(0.5).setAlpha(0);
+      }
+
+      createPauseUI() {
+        this.pauseOverlay = this.add.container(0, 0).setDepth(100).setVisible(false);
+
+        const backdrop = this.add.graphics();
+        backdrop.fillStyle(0x070a10, 0.78);
+        backdrop.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+        const panel = this.add.graphics();
+        panel.fillStyle(0x111724, 0.96);
+        panel.lineStyle(3, COLORS.dhbwRed, 1);
+        panel.fillRoundedRect(GAME_CONFIG.width / 2 - 220, 145, 440, 350, 14);
+        panel.strokeRoundedRect(GAME_CONFIG.width / 2 - 220, 145, 440, 350, 14);
+
+        const title = this.add.text(GAME_CONFIG.width / 2, 192, 'PAUSE', {
+          fontSize: '40px',
+          fontWeight: '900',
+          color: '#ffffff'
+        }).setOrigin(0.5);
+
+        this.pauseStatsText = this.add.text(GAME_CONFIG.width / 2, 238, '', {
+          fontSize: '16px',
+          fontWeight: 'bold',
+          color: '#ffd166'
+        }).setOrigin(0.5);
+
+        const makeMenuBtn = (y, label, bgColor, onClick) => {
+          const btn = this.add.text(GAME_CONFIG.width / 2, y, label, {
+            fontSize: '18px',
+            fontWeight: 'bold',
+            color: '#ffffff',
+            backgroundColor: bgColor,
+            padding: { x: 24, y: 11 },
+            fixedWidth: 320,
+            align: 'center'
+          }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+          btn.on('pointerover', () => btn.setScale(1.03));
+          btn.on('pointerout', () => btn.setScale(1.0));
+          btn.on('pointerdown', onClick);
+          return btn;
+        };
+
+        const resumeBtn = makeMenuBtn(302, '▶ WEITERSPIELEN  [ESC]', '#e2001a', () => this.togglePause());
+        const restartBtn = makeMenuBtn(366, '🔄 RUN NEUSTARTEN  [R]', '#1e293b', () => this.restartRun());
+        const menuBtn = makeMenuBtn(430, '🏠 HAUPTMENÜ  [M]', '#1e293b', () => this.goToMainMenu());
+
+        this.pauseOverlay.add([backdrop, panel, title, this.pauseStatsText, resumeBtn, restartBtn, menuBtn]);
+      }
+
+      togglePause() {
+        if (this.isGameOver) return;
+        this.isPaused = !this.isPaused;
+
+        if (this.isPaused) {
+          soundEngine.stopMotor();
+          soundEngine.playDuck();
+          this.tweens.pauseAll();
+          this.pauseStatsText.setText(
+            `STRECKE: ${Math.floor(this.distance)} m   |   ECTS: ${this.ectsCollected}`
+          );
+          this.pauseOverlay.setVisible(true);
+        } else {
+          this.pauseOverlay.setVisible(false);
+          this.tweens.resumeAll();
+          soundEngine.playPowerup();
+          soundEngine.startMotor();
+        }
+      }
+
+      restartRun() {
+        this.isPaused = false;
+        this.tweens.resumeAll();
+        soundEngine.stopMotor();
+        soundEngine.playPowerup();
+        this.scene.restart();
+      }
+
+      goToMainMenu() {
+        this.isPaused = false;
+        this.tweens.resumeAll();
+        soundEngine.stopMotor();
+        soundEngine.playLaneSwitch();
+        this.scene.start('BootScene');
+      }
+
+      showBanner(text, color = '#00f5d4') {
+        this.bannerText.setText(text);
+        this.bannerText.setColor(color);
+        this.bannerText.setAlpha(1);
+        this.bannerText.setScale(0.85);
+
+        this.tweens.killTweensOf(this.bannerText);
+        this.tweens.add({
+          targets: this.bannerText,
+          scale: 1.05,
+          alpha: 0,
+          duration: 1400,
+          ease: 'Cubic.easeOut'
+        });
+      }
+
+      setupInputs() {
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
+        this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
+        this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+        this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+        this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+        // Einmalige Tastendrücke abfangen
+        this.input.keyboard.on('keydown', (event) => {
+          if (this.isGameOver) return;
+
+          const code = event.code;
+          if (code === 'Escape') {
+            event.preventDefault();
+            this.togglePause();
+            return;
+          }
+
+          if (this.isPaused) {
+            if (code === 'KeyR') {
+              this.restartRun();
+            } else if (code === 'KeyM' || code === 'KeyQ') {
+              this.goToMainMenu();
+            }
+            return;
+          }
+
+          if (code === 'ArrowLeft' || code === 'KeyA') {
+            this.moveLane(-1);
+          } else if (code === 'ArrowRight' || code === 'KeyD') {
+            this.moveLane(1);
+          } else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') {
+            this.jump();
+          } else if (code === 'ArrowDown' || code === 'KeyS') {
+            this.duck();
+          }
+        });
+
+        // Touch / Swipe Unterstützung für Trackpad / Tablet
+        let pointerStartX = 0;
+        let pointerStartY = 0;
+        this.input.on('pointerdown', (p) => {
+          pointerStartX = p.x;
+          pointerStartY = p.y;
+        });
+        this.input.on('pointerup', (p) => {
+          if (this.isGameOver || this.isPaused) return;
+          const dx = p.x - pointerStartX;
+          const dy = p.y - pointerStartY;
+          if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 30) {
+            this.moveLane(dx > 0 ? 1 : -1);
+          } else if (Math.abs(dy) > 30) {
+            if (dy < 0) this.jump();
+            else this.duck();
+          }
+        });
+      }
+
+      moveLane(dir) {
+        // Bei SegFault-Debuff ist die Steuerung invertiert!
+        const effectiveDir = this.invertedControlsTimer > 0 ? -dir : dir;
+        const target = Phaser.Math.Clamp(this.currentLane + effectiveDir, -1, 1);
+
+        if (target !== this.currentLane) {
+          this.currentLane = target;
+          this.laneTilt = effectiveDir * 0.22;
+          soundEngine.playLaneSwitch();
+        }
+      }
+
+      jump() {
+        if (!this.isJumping) {
+          this.isJumping = true;
+          this.isDucking = false;
+          this.playerVelY = GAME_CONFIG.jumpVelocity;
+          soundEngine.playJump();
+          this.spawnSparkBurst(0, 8, COLORS.neonCyan);
+        }
+      }
+
+      duck() {
+        if (this.isJumping) {
+          // Fast-Drop auf den Asphalt!
+          this.playerVelY = -GAME_CONFIG.jumpVelocity * 1.35;
+        }
+        this.isDucking = true;
+        this.duckTimer = GAME_CONFIG.duckDuration;
+        soundEngine.playDuck();
+      }
+
+      // ==========================================================================
+      // GAME LOOP UPDATE
+      // ==========================================================================
+      update(time, delta) {
+        if (this.isGameOver || this.isPaused) return;
+
+        const dt = Math.min(delta / 1000, 0.05);
+
+        // Geschwindigkeit steigt mit der Distanz langsam an
+        const speedMultiplier = this.isAutopilot ? 1.45 : 1.0;
+        const baseTargetSpeed = Math.min(
+          GAME_CONFIG.maxSpeed,
+          GAME_CONFIG.baseSpeed + this.distance * 0.00018
+        );
+        this.speed = baseTargetSpeed * speedMultiplier;
+
+        // Distanz & Scroll aktualisieren
+        this.distance += this.speed * 115 * dt;
+        this.roadScroll = (this.roadScroll + this.speed * 2.8 * dt) % 1.0;
+
+        // Motor-Sound aktualisieren
+        const speedRatio = (this.speed - GAME_CONFIG.baseSpeed) / (GAME_CONFIG.maxSpeed - GAME_CONFIG.baseSpeed);
+        soundEngine.updateMotorPitch(Phaser.Math.Clamp(speedRatio, 0, 1.4), this.isAutopilot);
+
+        // Timer herunterzählen
+        if (this.comboTimer > 0) {
+          this.comboTimer -= dt;
+          if (this.comboTimer <= 0) this.combo = 1;
+        }
+        if (this.invertedControlsTimer > 0) {
+          this.invertedControlsTimer -= dt;
+        }
+        if (this.invulnerableTimer > 0) {
+          this.invulnerableTimer -= dt;
+        }
+
+        // Autopilot Logik (KI weicht selbstständig Hindernissen aus!)
+        if (this.isAutopilot) {
+          this.autopilotTimer -= dt;
+          this.lidarCharge = Math.max(0, (this.autopilotTimer / 7.5) * 100);
+          this.runAutopilotAI();
+
+          if (this.autopilotTimer <= 0) {
+            this.isAutopilot = false;
+            this.invulnerableTimer = 1.5; // Gnadenfrist nach Autopilot
+            this.showBanner('AUTOPILOT BEENDET - DU ÜBERNIMMST!', '#ffd166');
+          }
+        }
+
+        // Spur-Interpolation, Fahrzeugneigung & dynamische Kamera-Parallax
+        this.visualLane = Phaser.Math.Linear(this.visualLane, this.currentLane, 16 * dt);
+        this.laneTilt = Phaser.Math.Linear(this.laneTilt, 0, 10 * dt);
+        this.cameraOffsetX = Phaser.Math.Linear(this.cameraOffsetX, -this.visualLane * 36, 10 * dt);
+        this.cameraOffsetY = Phaser.Math.Linear(this.cameraOffsetY, Math.min(this.playerY * 0.045, 14), 12 * dt);
+
+        // Wolken am Nachthimmel sanft mitbewegen
+        for (const c of this.clouds) {
+          c.x += (c.speed + this.speed * 10) * dt;
+          if (c.x - c.w > GAME_CONFIG.width + 80) {
+            c.x = -c.w - 80;
+          }
+        }
+
+        // Sprung-Physik
+        if (this.isJumping) {
+          this.playerY += this.playerVelY * dt;
+          this.playerVelY -= GAME_CONFIG.gravity * dt;
+          if (this.playerY <= 0) {
+            this.playerY = 0;
+            this.playerVelY = 0;
+            this.isJumping = false;
+          }
+        }
+
+        // Ducken-Timer
+        if (this.isDucking) {
+          this.duckTimer -= dt;
+          if (this.duckTimer <= 0) {
+            this.isDucking = false;
+          }
+        }
+
+        // Pylonen am Straßenrand bewegen
+        for (const p of this.roadsidePylons) {
+          p.z -= this.speed * dt;
+          if (p.z <= 0.01) {
+            p.z += 1.0;
+          }
+        }
+
+        // 3D-Streckenumgebung am Rand mitbewegen
+        for (const item of this.tracksideScenery) {
+          item.z -= this.speed * dt;
+          if (item.z <= 0.01) {
+            item.z += 1.0;
+          }
+        }
+
+        // Neue Hindernisse & Collectibles spawnen
+        this.spawnTimer -= this.speed * dt;
+        if (this.spawnTimer <= 0) {
+          this.spawnWave();
+          this.spawnTimer = Phaser.Math.FloatBetween(0.42, 0.64);
+        }
+
+        // Hindernisse bewegen & Kollision prüfen
+        this.updateObstacles(dt);
+
+        // Collectibles bewegen & Einsammeln prüfen
+        this.updateCollectibles(dt);
+
+        // Partikel aktualisieren
+        this.updateParticles(dt);
+
+        // Alles in richtiger 3D-Tiefenreihenfolge zeichnen
+        this.renderScene();
+
+        // HUD aktualisieren
+        this.updateUI();
+      }
+
+      runAutopilotAI() {
+        // Sucht nach gefährlichen Hindernissen vor dem Auto und wechselt automatisch auf eine freie Spur
+        const dangerClose = this.obstacles.filter(
+          (o) => o.z > GAME_CONFIG.playerZ && o.z < 0.45
+        );
+        const blockedLanes = new Set(dangerClose.map((o) => o.lane));
+
+        if (blockedLanes.has(this.currentLane)) {
+          const safeLanes = [-1, 0, 1].filter((l) => !blockedLanes.has(l));
+          if (safeLanes.length > 0) {
+            this.currentLane = safeLanes[0];
+          } else {
+            // Falls alle Spuren blockiert sind: springen oder ducken
+            const frontObs = dangerClose.find((o) => o.lane === this.currentLane);
+            if (frontObs && frontObs.type === 'gate') this.duck();
+            else this.jump();
+          }
+        }
+      }
+
+      spawnWave() {
+        const lanes = [-1, 0, 1];
+        Phaser.Utils.Array.Shuffle(lanes);
+
+        // Immer mindestens 1 Spur komplett frei oder passierbar lassen (Fairness!)
+        const obstacleCount = Math.random() < 0.45 ? 2 : 1;
+        const obstacleTypes = ['cones', 'gate', 'thesis', 'segfault'];
+
+        for (let i = 0; i < obstacleCount; i++) {
+          const lane = lanes[i];
+          const type = Phaser.Utils.Array.GetRandom(obstacleTypes);
+
+          this.obstacles.push({
+            lane: lane,
+            z: 1.0,
+            type: type,
+            passed: false
+          });
+        }
+
+        // Auf einer freien Spur eine Reihe von ECTS-Credits oder Power-Ups spawnen
+        const rewardLane = lanes[obstacleCount];
+        const roll = Math.random();
+
+        if (roll < 0.14) {
+          // LiDAR Kristall (lädt Autopilot)
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'lidar' });
+        } else if (roll < 0.22 && !this.hasMateShield) {
+          // Club-Mate Flasche (Schutzschild)
+          this.collectibles.push({ lane: rewardLane, z: 1.0, type: 'mate' });
+        } else {
+          // 3er-Linie goldene ECTS-Credits
+          for (let k = 0; k < 3; k++) {
+            this.collectibles.push({
+              lane: rewardLane,
+              z: 1.0 + k * 0.065,
+              type: 'ects'
+            });
+          }
+        }
+      }
+
+      updateObstacles(dt) {
+        for (let i = this.obstacles.length - 1; i >= 0; i--) {
+          const obs = this.obstacles[i];
+          obs.z -= this.speed * dt;
+
+          // Kollisionsprüfung auf Höhe des Spielers
+          if (!obs.passed && Math.abs(obs.z - GAME_CONFIG.playerZ) < 0.036) {
+            const sameLane = Math.abs(this.visualLane - obs.lane) < 0.42;
+
+            if (sameLane) {
+              // Prüfen, ob das Hindernis durch Springen oder Ducken überwunden wurde
+              let avoided = false;
+
+              if (this.isAutopilot || this.invulnerableTimer > 0) {
+                avoided = true;
+              } else if (obs.type === 'cones' && this.playerY > 42) {
+                // Über flache Pylonen-Stapel drübergesprungen!
+                avoided = true;
+              } else if (obs.type === 'gate' && this.isDucking) {
+                // Unter der Scrutineering-Schranke durchgeduckt!
+                avoided = true;
+              }
+
+              if (!avoided) {
+                obs.passed = true;
+                this.handleObstacleHit(obs);
+              }
+            }
+          }
+
+          if (obs.z < -0.05) {
+            this.obstacles.splice(i, 1);
+          }
+        }
+      }
+
+      handleObstacleHit(obs) {
+        // SegFault-Glitch invertiert nur die Steuerung (kein Lebensverlust!)
+        if (obs.type === 'segfault') {
+          this.invertedControlsTimer = 4.0;
+          this.cameras.main.shake(180, 0.008);
+          soundEngine.playHit();
+          this.showBanner('⚠️ SEGFAULT! STEUERUNG INVERTIERT!', '#ff2a55');
+          this.spawnSparkBurst(0, 18, COLORS.glitchRed);
+          return;
+        }
+
+        // Hat der Spieler einen Club-Mate-Schild?
+        if (this.hasMateShield) {
+          this.hasMateShield = false;
+          this.invulnerableTimer = 1.2;
+          this.cameras.main.shake(200, 0.01);
+          soundEngine.playHit();
+          this.showBanner('🧪 CLUB-MATE SCHILD HAT DICH GERETTET!', '#80ed99');
+          this.spawnSparkBurst(0, 24, COLORS.mateGreen);
+          return;
+        }
+
+        // Regulärer Crash
+        this.lives -= 1;
+        this.combo = 1;
+        this.invulnerableTimer = 1.4;
+        this.cameras.main.shake(300, 0.016);
+        soundEngine.playHit();
+        this.spawnSparkBurst(0, 30, COLORS.dhbwRed);
+
+        if (this.lives <= 0) {
+          this.triggerGameOver();
+        } else {
+          const reason =
+            obs.type === 'thesis'
+              ? 'T3000-PRAXISBERICHT GERAMMT!'
+              : obs.type === 'gate'
+              ? 'SCRUTINEERING-SCHRANKE GESTREIFT!'
+              : 'PYLONEN-STRAFE (+2 SEK)!';
+          this.showBanner(`💥 ${reason}`, '#e2001a');
+        }
+      }
+
+      updateCollectibles(dt) {
+        for (let i = this.collectibles.length - 1; i >= 0; i--) {
+          const item = this.collectibles[i];
+          item.z -= this.speed * dt;
+
+          // Magnet-Effekt im KI-Autopilot-Modus
+          if (this.isAutopilot && item.z < 0.45) {
+            item.lane = Phaser.Math.Linear(item.lane, this.visualLane, 10 * dt);
+          }
+
+          if (Math.abs(item.z - GAME_CONFIG.playerZ) < 0.045) {
+            const sameLane = Math.abs(this.visualLane - item.lane) < 0.48;
+            if (sameLane) {
+              this.collectItem(item);
+              this.collectibles.splice(i, 1);
+              continue;
+            }
+          }
+
+          if (item.z < -0.05) {
+            this.collectibles.splice(i, 1);
+          }
+        }
+      }
+
+      collectItem(item) {
+        if (item.type === 'ects') {
+          this.ectsCollected += 1 * this.combo;
+          this.comboTimer = 2.6;
+          if (this.ectsCollected % 10 === 0 && this.combo < 5) {
+            this.combo += 1;
+            this.showBanner(`🔥 MULTIPLIKATOR x${this.combo}!`, '#ffd166');
+          }
+          soundEngine.playCollectEcts();
+          this.spawnSparkBurst(15, 10, COLORS.goldEcts);
+        } else if (item.type === 'lidar') {
+          soundEngine.playCollectLidar();
+          this.spawnSparkBurst(20, 14, COLORS.neonCyan);
+          if (!this.isAutopilot) {
+            this.lidarCharge = Math.min(100, this.lidarCharge + 25);
+            if (this.lidarCharge >= 100) {
+              this.isAutopilot = true;
+              this.autopilotTimer = 7.5;
+              soundEngine.playPowerup();
+              this.showBanner('🤖 LiDAR KI-AUTOPILOT AKTIVIERT!', '#00f5d4');
+            }
+          }
+        } else if (item.type === 'mate') {
+          this.hasMateShield = true;
+          soundEngine.playPowerup();
+          this.showBanner('🧪 NACHTSCHICHT-SCHILD AKTIV!', '#80ed99');
+          this.spawnSparkBurst(20, 16, COLORS.mateGreen);
+        }
+      }
+
+      spawnSparkBurst(heightOffset, count, color) {
+        const proj = this.project(this.visualLane, GAME_CONFIG.playerZ, this.playerY + heightOffset);
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Phaser.Math.FloatBetween(60, 260);
+          this.particles.push({
+            x: proj.x,
+            y: proj.y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 60,
+            life: Phaser.Math.FloatBetween(0.25, 0.55),
+            maxLife: 0.55,
+            color: color,
+            size: Phaser.Math.FloatBetween(3, 6)
+          });
+        }
+      }
+
+      updateParticles(dt) {
+        // Kontinuierliche Reifen- / Aero-Partikel hinter dem Boliden
+        if (Math.random() < 0.65) {
+          const proj = this.project(this.visualLane, GAME_CONFIG.playerZ - 0.01, this.playerY);
+          const trailColor = this.isAutopilot
+            ? COLORS.neonCyan
+            : this.hasMateShield
+            ? COLORS.mateGreen
+            : 0x94a3b8;
+          this.particles.push({
+            x: proj.x + Phaser.Math.FloatBetween(-28, 28),
+            y: proj.y + 4,
+            vx: Phaser.Math.FloatBetween(-20, 20),
+            vy: Phaser.Math.FloatBetween(35, 90),
+            life: 0.25,
+            maxLife: 0.25,
+            color: trailColor,
+            size: this.isAutopilot ? 4.5 : 3
+          });
+        }
+
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life <= 0) {
+            this.particles.splice(i, 1);
+          }
+        }
+      }
+
+      // ========================================================================
+      // 3D-RENDERING DER WELT, STRECKE, OBJEKTE & DES FORMULA STUDENT BOLIDEN
+      // ========================================================================
+      renderScene() {
+        const g = this.worldGraphics;
+        g.clear();
+
+        const horizonY = GAME_CONFIG.horizonY + this.cameraOffsetY;
+
+        // 1. Himmel, Sterne, Wolken & DHBW / Hockenheim-Skyline (mit Parallax!)
+        g.fillGradientStyle(COLORS.skyTop, COLORS.skyTop, COLORS.skyHorizon, COLORS.skyHorizon, 1);
+        g.fillRect(0, 0, GAME_CONFIG.width, horizonY + 4);
+
+        this.drawSkyline(g, horizonY);
+
+        // 2. Wiese / Auslaufzone links und rechts der Strecke (mitbewegt per Z-Streifen!)
+        g.fillStyle(0x0d1511, 1);
+        g.fillRect(0, horizonY, GAME_CONFIG.width, GAME_CONFIG.height - horizonY);
+
+        // 3. 3D-Asphaltstrecke & Auslaufzone in horizontalen Streifen zeichnen (für Speed-Illusion)
+        const strips = 36;
+        for (let i = 0; i < strips; i++) {
+          const z1 = 1.0 - i / strips;
+          const z2 = 1.0 - (i + 1) / strips;
+
+          const p1 = this.project(0, z1);
+          const p2 = this.project(0, z2);
+
+          // Wechselnde Segmente für Geschwindigkeitsgefühl (Asphalt + Wiese)
+          const phase = Math.floor((z1 + this.roadScroll * 0.25) * 18) % 2 === 0;
+
+          // Mitbewegte Wiesen- / Auslaufstreifen links und rechts der Strecke
+          g.fillStyle(phase ? 0x0f1a15 : 0x15251d, 1);
+          g.fillRect(0, p1.groundY, GAME_CONFIG.width, p2.groundY - p1.groundY + 1);
+
+          // Asphalt-Segment
+          g.fillStyle(phase ? COLORS.asphaltDark : COLORS.asphaltLight, 1);
+          g.beginPath();
+          g.moveTo(p1.vanishingX - p1.halfRoadWidth, p1.groundY);
+          g.lineTo(p1.vanishingX + p1.halfRoadWidth, p1.groundY);
+          g.lineTo(p2.vanishingX + p2.halfRoadWidth, p2.groundY);
+          g.lineTo(p2.vanishingX - p2.halfRoadWidth, p2.groundY);
+          g.closePath();
+          g.fillPath();
+
+          // Rot-Weiße Rennstrecken-Curbs am linken und rechten Rand
+          g.fillStyle(phase ? COLORS.curbRed : COLORS.curbWhite, 1);
+          const curbW1 = p1.halfRoadWidth * 0.08;
+          const curbW2 = p2.halfRoadWidth * 0.08;
+
+          // Linker Curb
+          g.beginPath();
+          g.moveTo(p1.vanishingX - p1.halfRoadWidth - curbW1, p1.groundY);
+          g.lineTo(p1.vanishingX - p1.halfRoadWidth, p1.groundY);
+          g.lineTo(p2.vanishingX - p2.halfRoadWidth, p2.groundY);
+          g.lineTo(p2.vanishingX - p2.halfRoadWidth - curbW2, p2.groundY);
+          g.closePath();
+          g.fillPath();
+
+          // Rechter Curb
+          g.beginPath();
+          g.moveTo(p1.vanishingX + p1.halfRoadWidth, p1.groundY);
+          g.lineTo(p1.vanishingX + p1.halfRoadWidth + curbW1, p1.groundY);
+          g.lineTo(p2.vanishingX + p2.halfRoadWidth + curbW2, p2.groundY);
+          g.lineTo(p2.vanishingX + p2.halfRoadWidth, p2.groundY);
+          g.closePath();
+          g.fillPath();
+        }
+
+        // 4. Spur-Trennlinien (3 Spuren, folgen dynamisch der Kamera)
+        const pTop = this.project(0, 1.0);
+        const pBot = this.project(0, 0.001);
+        g.lineStyle(2, 0xffffff, 0.22);
+        [-0.5, 0.5].forEach((divider) => {
+          const topX = pTop.vanishingX + divider * pTop.halfRoadWidth * 0.64;
+          const botX = pBot.vanishingX + divider * pBot.halfRoadWidth * 0.64;
+          g.beginPath();
+          g.moveTo(topX, pTop.groundY);
+          g.lineTo(botX, pBot.groundY);
+          g.strokePath();
+        });
+
+        // 5. Alle 3D-Objekte (Streckenumgebung, Rand-Pylonen, Collectibles, Hindernisse) nach Z-Tiefe sortieren!
+        // Painter's Algorithm: Weit entfernte Objekte (hohes Z) zuerst zeichnen!
+        const renderQueue = [];
+
+        for (const s of this.tracksideScenery) {
+          renderQueue.push({ kind: 'scenery', z: s.z, data: s });
+        }
+        for (const p of this.roadsidePylons) {
+          renderQueue.push({ kind: 'sidePylon', z: p.z });
+        }
+        for (const c of this.collectibles) {
+          renderQueue.push({ kind: 'collectible', z: c.z, data: c });
+        }
+        for (const o of this.obstacles) {
+          renderQueue.push({ kind: 'obstacle', z: o.z, data: o });
+        }
+
+        renderQueue.sort((a, b) => b.z - a.z);
+
+        for (const entry of renderQueue) {
+          if (entry.z > 1.0 || entry.z < 0.01) continue;
+
+          if (entry.kind === 'scenery') {
+            this.drawTracksideScenery(g, entry.data);
+          } else if (entry.kind === 'sidePylon') {
+            this.drawRoadsideCones(g, entry.z);
+          } else if (entry.kind === 'collectible') {
+            this.drawCollectible(g, entry.data);
+          } else if (entry.kind === 'obstacle') {
+            this.drawObstacle(g, entry.data);
+          }
+        }
+
+        // 6. DHBW Formula Student Bolide zeichnen
+        this.drawFormulaStudentCar();
+
+        // 7. Partikel & Effekte zeichnen
+        this.drawParticles();
+      }
+
+      drawSkyline(g, horizonY) {
+        const y = horizonY;
+        const farShift = this.cameraOffsetX * 0.14;
+        const cloudShift = this.cameraOffsetX * 0.24;
+        const ridgeShift = this.cameraOffsetX * 0.38;
+        const midShift = this.cameraOffsetX * 0.62;
+
+        // Sterne (Parallax Ebene 1)
+        for (const star of this.stars) {
+          const twinkle = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(this.time.now * 0.003 + star.phase));
+          g.fillStyle(0xe2e8f0, twinkle);
+          g.fillCircle(star.x + farShift, star.y + this.cameraOffsetY * 0.25, star.size);
+        }
+
+        // Driftende Nachtwolken (Parallax Ebene 2)
+        for (const c of this.clouds) {
+          g.fillStyle(0x334155, c.alpha);
+          g.fillEllipse(c.x + cloudShift, c.y + this.cameraOffsetY * 0.35, c.w, c.h);
+          g.fillEllipse(c.x + cloudShift + c.w * 0.25, c.y - 6 + this.cameraOffsetY * 0.35, c.w * 0.7, c.h * 0.85);
+        }
+
+        // Entfernte Hügel / Hockenheim-Wald-Silhouette (Parallax Ebene 3)
+        g.fillStyle(0x0f172a, 0.95);
+        g.beginPath();
+        g.moveTo(-80, y);
+        const ridgePoints = [
+          [-80, 18], [40, 26], [170, 16], [310, 32], [440, 14],
+          [560, 24], [700, 18], [840, 30], [980, 20], [1080, 15]
+        ];
+        for (const [rx, rh] of ridgePoints) {
+          g.lineTo(rx + ridgeShift, y - rh);
+        }
+        g.lineTo(1080, y);
+        g.closePath();
+        g.fillPath();
+
+        // Stilisierte Tribünen, Boxengasse & DHBW-Campus Gebäude am Horizont (Parallax Ebene 4)
+        g.fillStyle(0x131b2e, 1);
+
+        // Linkes Gebäude: DHBW Fakultät Technik / Werkstatt
+        g.fillRect(60 + midShift, y - 55, 175, 55);
+        g.fillStyle(COLORS.dhbwRed, 0.85);
+        g.fillRect(60 + midShift, y - 55, 175, 6);
+
+        // Fensterreihen DHBW Campus
+        g.fillStyle(0xfef08a, 0.35);
+        for (let row = 0; row < 2; row++) {
+          for (let col = 0; col < 5; col++) {
+            g.fillRect(76 + midShift + col * 30, y - 40 + row * 16, 16, 8);
+          }
+        }
+
+        // Rechtes Gebäude: Hockenheimring Haupttribüne
+        g.fillStyle(0x131b2e, 1);
+        g.beginPath();
+        g.moveTo(705 + midShift, y);
+        g.lineTo(730 + midShift, y - 48);
+        g.lineTo(905 + midShift, y - 62);
+        g.lineTo(905 + midShift, y);
+        g.closePath();
+        g.fillPath();
+        g.fillStyle(COLORS.dhbwRed, 0.75);
+        g.fillRect(732 + midShift, y - 18, 170, 4);
+
+        // Flutlicht-Masten mit Lichtkegeln
+        [275, 685].forEach((baseMx) => {
+          const mx = baseMx + midShift;
+          g.fillStyle(0x94a3b8, 0.07);
+          g.beginPath();
+          g.moveTo(mx - 10, y - 80);
+          g.lineTo(mx + 10, y - 80);
+          g.lineTo(mx + 55, y);
+          g.lineTo(mx - 55, y);
+          g.closePath();
+          g.fillPath();
+
+          g.lineStyle(2, 0x475569, 0.85);
+          g.beginPath();
+          g.moveTo(mx, y);
+          g.lineTo(mx, y - 78);
+          g.strokePath();
+
+          g.fillStyle(0xe2e8f0, 0.92);
+          g.fillRect(mx - 12, y - 84, 24, 8);
+        });
+
+        // Dezente Horizont-Kante
+        g.fillStyle(COLORS.dhbwRed, 0.45);
+        g.fillRect(0, y - 2, GAME_CONFIG.width, 2);
+      }
+
+      drawTracksideScenery(g, item) {
+        const leftPos = this.project(-2.75, item.z);
+        const rightPos = this.project(2.75, item.z);
+
+        const drawSideObj = (pos, side) => {
+          const s = pos.scale;
+          const x = pos.x;
+          const y = pos.groundY;
+
+          if (item.type === 'floodlight') {
+            // Hoher Flutlicht-Mast
+            g.fillStyle(0x334155, 1);
+            g.fillRect(x - 3 * s, y - 135 * s, 6 * s, 135 * s);
+            g.fillStyle(0xf8fafc, 0.95);
+            g.fillRect(x - 14 * s, y - 142 * s, 28 * s, 9 * s);
+            g.fillStyle(0xfef9c3, 0.12);
+            g.beginPath();
+            g.moveTo(x - 10 * s, y - 134 * s);
+            g.lineTo(x + 10 * s, y - 134 * s);
+            g.lineTo(x + (side * -45 + 35) * s, y);
+            g.lineTo(x + (side * -45 - 35) * s, y);
+            g.closePath();
+            g.fillPath();
+          } else if (item.type === 'banner') {
+            // DHBW Formula Student Werbebande
+            const bw = 64 * s;
+            const bh = 28 * s;
+            g.fillStyle(0x0f172a, 1);
+            g.fillRect(x - bw / 2, y - bh, bw, bh);
+            g.lineStyle(2 * s, COLORS.dhbwRed, 1);
+            g.strokeRect(x - bw / 2, y - bh, bw, bh);
+            g.fillStyle(COLORS.dhbwRed, 1);
+            g.fillRect(x - bw / 2 + 4 * s, y - bh + 5 * s, bw - 8 * s, 7 * s);
+            g.fillStyle(0x00f5d4, 0.8);
+            g.fillRect(x - bw / 2 + 8 * s, y - bh + 16 * s, bw * 0.55, 4 * s);
+          } else if (item.type === 'tree') {
+            // Stilisierte Hockenheim-Tanne
+            g.fillStyle(0x3f2e21, 1);
+            g.fillRect(x - 4 * s, y - 20 * s, 8 * s, 20 * s);
+            g.fillStyle(0x14532d, 1);
+            g.beginPath();
+            g.moveTo(x - 24 * s, y - 18 * s);
+            g.lineTo(x + 24 * s, y - 18 * s);
+            g.lineTo(x, y - 82 * s);
+            g.closePath();
+            g.fillPath();
+            g.fillStyle(0x166534, 1);
+            g.beginPath();
+            g.moveTo(x - 18 * s, y - 42 * s);
+            g.lineTo(x + 18 * s, y - 42 * s);
+            g.lineTo(x, y - 96 * s);
+            g.closePath();
+            g.fillPath();
+          } else if (item.type === 'grandstand') {
+            // Kleiner Streckenposten / Boxen-Modul
+            const gw = 58 * s;
+            const gh = 48 * s;
+            g.fillStyle(0x1e293b, 1);
+            g.fillRect(x - gw / 2, y - gh, gw, gh);
+            g.fillStyle(COLORS.dhbwRed, 1);
+            g.fillRect(x - gw / 2 - 4 * s, y - gh - 6 * s, gw + 8 * s, 8 * s);
+            g.fillStyle(0x38bdf8, 0.55);
+            g.fillRect(x - gw / 2 + 6 * s, y - gh + 10 * s, gw - 12 * s, 12 * s);
+          }
+        };
+
+        drawSideObj(leftPos, -1);
+        drawSideObj(rightPos, 1);
+      }
+
+      drawRoadsideCones(g, z) {
+        // Formula Student Regelwerk: Blaue Pylonen links, Gelbe Pylonen rechts!
+        const leftPos = this.project(-1.62, z);
+        const rightPos = this.project(1.62, z);
+
+        this.drawSingleCone(g, leftPos.x, leftPos.groundY, leftPos.scale * 0.75, COLORS.coneBlue);
+        this.drawSingleCone(g, rightPos.x, rightPos.groundY, rightPos.scale * 0.75, COLORS.coneYellow);
+      }
+
+      drawSingleCone(g, x, y, scale, color) {
+        const w = 18 * scale;
+        const h = 28 * scale;
+
+        // Schwarzer Gummifuß
+        g.fillStyle(0x0f172a, 1);
+        g.fillRect(x - w * 0.6, y - 3 * scale, w * 1.2, 4 * scale);
+
+        // Kegel
+        g.fillStyle(color, 1);
+        g.beginPath();
+        g.moveTo(x - w * 0.45, y - 2 * scale);
+        g.lineTo(x + w * 0.45, y - 2 * scale);
+        g.lineTo(x + w * 0.14, y - h);
+        g.lineTo(x - w * 0.14, y - h);
+        g.closePath();
+        g.fillPath();
+
+        // Weißer Reflektorstreifen
+        g.fillStyle(0xffffff, 0.9);
+        g.fillRect(x - w * 0.28, y - h * 0.58, w * 0.56, h * 0.22);
+      }
+
+      drawCollectible(g, item) {
+        const bob = Math.sin(this.time.now * 0.008 + item.z * 10) * 8;
+        const proj = this.project(item.lane, item.z, 26 + bob);
+        const s = proj.scale;
+
+        // Bodenschatten
+        g.fillStyle(0x000000, 0.35);
+        g.fillEllipse(proj.x, proj.groundY, 34 * s, 10 * s);
+
+        if (item.type === 'ects') {
+          // Goldene ECTS-Münze
+          g.fillStyle(COLORS.goldEcts, 1);
+          g.lineStyle(2 * s, 0xffffff, 0.9);
+          g.fillCircle(proj.x, proj.y, 18 * s);
+          g.strokeCircle(proj.x, proj.y, 18 * s);
+
+          g.fillStyle(0xb45309, 1);
+          g.fillCircle(proj.x, proj.y, 11 * s);
+        } else if (item.type === 'lidar') {
+          // Blauer/Cyan LiDAR-Kristall (Raute)
+          g.fillStyle(COLORS.neonCyan, 1);
+          g.lineStyle(2 * s, 0xffffff, 1);
+          g.beginPath();
+          g.moveTo(proj.x, proj.y - 24 * s);
+          g.lineTo(proj.x + 16 * s, proj.y);
+          g.lineTo(proj.x, proj.y + 24 * s);
+          g.lineTo(proj.x - 16 * s, proj.y);
+          g.closePath();
+          g.fillPath();
+          g.strokePath();
+        } else if (item.type === 'mate') {
+          // Club-Mate Flasche
+          g.fillStyle(COLORS.mateGreen, 1);
+          g.fillRoundedRect(proj.x - 9 * s, proj.y - 20 * s, 18 * s, 36 * s, 4 * s);
+          g.fillStyle(0xfef08a, 1);
+          g.fillRect(proj.x - 9 * s, proj.y - 6 * s, 18 * s, 12 * s);
+          g.fillStyle(COLORS.dhbwRed, 1);
+          g.fillRect(proj.x - 5 * s, proj.y - 26 * s, 10 * s, 6 * s);
+        }
+      }
+
+      drawObstacle(g, obs) {
+        const proj = this.project(obs.lane, obs.z, 0);
+        const s = proj.scale;
+        const x = proj.x;
+        const y = proj.groundY;
+
+        // Schatten
+        g.fillStyle(0x000000, 0.45);
+        g.fillEllipse(x, y, 88 * s, 20 * s);
+
+        if (obs.type === 'cones') {
+          // 3er-Reihe orange Pylonen (zum Drüberspringen!)
+          this.drawSingleCone(g, x - 26 * s, y, s * 1.15, COLORS.coneOrange);
+          this.drawSingleCone(g, x, y, s * 1.15, COLORS.coneOrange);
+          this.drawSingleCone(g, x + 26 * s, y, s * 1.15, COLORS.coneOrange);
+        } else if (obs.type === 'gate') {
+          // Scrutineering-Schranke (oben balken, unten frei -> Ducken!)
+          const postH = 92 * s;
+          const barY = y - postH;
+
+          // Zwei Pfosten links & rechts
+          g.fillStyle(0x64748b, 1);
+          g.fillRect(x - 46 * s, barY, 8 * s, postH);
+          g.fillRect(x + 38 * s, barY, 8 * s, postH);
+
+          // Rot-weißer Querbalken oben
+          g.fillStyle(COLORS.dhbwRed, 1);
+          g.fillRect(x - 48 * s, barY, 96 * s, 26 * s);
+          g.fillStyle(0xffffff, 1);
+          g.fillRect(x - 24 * s, barY, 16 * s, 26 * s);
+          g.fillRect(x + 8 * s, barY, 16 * s, 26 * s);
+        } else if (obs.type === 'thesis') {
+          // Riesiger "T3000 Praxisbericht" Blocker (Spur wechseln!)
+          const w = 78 * s;
+          const h = 88 * s;
+          g.fillStyle(0xf8fafc, 1);
+          g.lineStyle(3 * s, COLORS.dhbwRed, 1);
+          g.fillRoundedRect(x - w / 2, y - h, w, h, 6 * s);
+          g.strokeRoundedRect(x - w / 2, y - h, w, h, 6 * s);
+
+          // Roter DHBW-Balken & Textlinien auf dem Dokument
+          g.fillStyle(COLORS.dhbwRed, 1);
+          g.fillRect(x - w / 2 + 6 * s, y - h + 10 * s, w - 12 * s, 14 * s);
+
+          g.fillStyle(0x94a3b8, 1);
+          for (let line = 0; line < 4; line++) {
+            g.fillRect(
+              x - w / 2 + 10 * s,
+              y - h + (34 + line * 12) * s,
+              w - 20 * s,
+              4 * s
+            );
+          }
+        } else if (obs.type === 'segfault') {
+          // Rote digitale SegFault-Glitch-Barriere
+          const w = 82 * s;
+          const h = 68 * s;
+          const jitter = Math.sin(this.time.now * 0.05) * 4 * s;
+
+          g.fillStyle(COLORS.glitchRed, 0.35);
+          g.lineStyle(3 * s, COLORS.glitchRed, 1);
+          g.fillRect(x - w / 2 + jitter, y - h, w, h);
+          g.strokeRect(x - w / 2 - jitter, y - h, w, h);
+
+          // Blitz-Linie in der Mitte
+          g.lineStyle(2 * s, 0xffffff, 0.9);
+          g.beginPath();
+          g.moveTo(x - w * 0.35, y - h * 0.5);
+          g.lineTo(x + jitter, y - h * 0.7);
+          g.lineTo(x + w * 0.35, y - h * 0.35);
+          g.strokePath();
+        }
+      }
+
+      drawFormulaStudentCar() {
+        const g = this.carGraphics;
+        g.clear();
+
+        // Blinken bei Unverwundbarkeit nach Treffer
+        if (this.invulnerableTimer > 0 && Math.floor(this.time.now / 70) % 2 === 0) {
+          return;
+        }
+
+        const proj = this.project(this.visualLane, GAME_CONFIG.playerZ, this.playerY);
+        const groundProj = this.project(this.visualLane, GAME_CONFIG.playerZ, 0);
+
+        const s = proj.scale * 1.08;
+        const x = proj.x + this.laneTilt * 35;
+        const y = proj.y;
+
+        // Duck-Kompression (Aero-DRS Mode drückt das Chassis optisch tief auf den Asphalt)
+        const squashY = this.isDucking ? 0.62 : 1.0;
+
+        // 1. Realistischer Bodenschatten (bleibt am Boden, auch wenn das Auto springt!)
+        const shadowScale = Math.max(0.55, 1.0 - this.playerY / 260);
+        g.fillStyle(0x000000, 0.55);
+        g.fillEllipse(groundProj.x, groundProj.groundY + 4, 130 * s * shadowScale, 28 * s * shadowScale);
+
+        // 2. Schutzschild / Autopilot-Aura
+        if (this.isAutopilot) {
+          g.lineStyle(3, COLORS.neonCyan, 0.85);
+          g.strokeEllipse(x, y - 24 * s, 145 * s, 72 * s * squashY);
+        } else if (this.hasMateShield) {
+          g.lineStyle(3, COLORS.mateGreen, 0.85);
+          g.strokeEllipse(x, y - 24 * s, 140 * s, 68 * s * squashY);
+        }
+
+        // 3. Hinterreifen (Breite Slicks, Open-Wheel Look!)
+        g.fillStyle(0x111317, 1);
+        g.fillRoundedRect(x - 62 * s, y - 28 * s * squashY, 24 * s, 30 * s * squashY, 5 * s);
+        g.fillRoundedRect(x + 38 * s, y - 28 * s * squashY, 24 * s, 30 * s * squashY, 5 * s);
+
+        // Reifen-Profil-Highlight
+        g.fillStyle(0x334155, 1);
+        g.fillRect(x - 56 * s, y - 24 * s * squashY, 5 * s, 22 * s * squashY);
+        g.fillRect(x + 51 * s, y - 24 * s * squashY, 5 * s, 22 * s * squashY);
+
+        // 4. Querlenker / Carbon-Aufhängung
+        g.lineStyle(3 * s, 0x475569, 1);
+        g.beginPath();
+        g.moveTo(x - 38 * s, y - 16 * s * squashY);
+        g.lineTo(x - 20 * s, y - 20 * s * squashY);
+        g.moveTo(x + 38 * s, y - 16 * s * squashY);
+        g.lineTo(x + 20 * s, y - 20 * s * squashY);
+        g.strokePath();
+
+        // 5. Monocoque & Seitenkästen (DHBW Rot & Grau)
+        g.fillStyle(COLORS.dhbwRed, 1);
+        g.beginPath();
+        g.moveTo(x - 32 * s, y - 8 * s * squashY);
+        g.lineTo(x + 32 * s, y - 8 * s * squashY);
+        g.lineTo(x + 22 * s, y - 34 * s * squashY);
+        g.lineTo(x - 22 * s, y - 34 * s * squashY);
+        g.closePath();
+        g.fillPath();
+
+        // Grauer DHBW-Designstreifen & Diffusor unten
+        g.fillStyle(0x1e293b, 1);
+        g.fillRect(x - 26 * s, y - 10 * s * squashY, 52 * s, 7 * s * squashY);
+
+        // Regenlicht / HV-Status-LED hinten in der Mitte (Formula Student Pflicht!)
+        const ledColor = this.isAutopilot ? COLORS.neonCyan : 0xff1e42;
+        g.fillStyle(ledColor, 1);
+        g.fillRect(x - 5 * s, y - 18 * s * squashY, 10 * s, 7 * s * squashY);
+
+        // 6. Fahrerhelm & Überrollbügel (Main Hoop)
+        if (!this.isDucking) {
+          // Überrollbügel
+          g.lineStyle(4 * s, 0x0f172a, 1);
+          g.beginPath();
+          g.moveTo(x - 12 * s, y - 33 * s);
+          g.lineTo(x - 8 * s, y - 50 * s);
+          g.lineTo(x + 8 * s, y - 50 * s);
+          g.lineTo(x + 12 * s, y - 33 * s);
+          g.strokePath();
+
+          // Fahrerhelm
+          g.fillStyle(0xffffff, 1);
+          g.fillCircle(x, y - 39 * s, 10 * s);
+          g.fillStyle(COLORS.dhbwRed, 1);
+          g.fillRect(x - 7 * s, y - 41 * s, 14 * s, 4 * s);
+        }
+
+        // 7. Großer Carbon-Heckflügel (Multi-Element Wing!)
+        const wingY = y - (this.isDucking ? 34 : 54) * s;
+
+        // Endplates links und rechts (mit DHBW Rot)
+        g.fillStyle(COLORS.dhbwDarkRed, 1);
+        g.fillRect(x - 46 * s, wingY - 12 * s * squashY, 5 * s, 26 * s * squashY);
+        g.fillRect(x + 41 * s, wingY - 12 * s * squashY, 5 * s, 26 * s * squashY);
+
+        // Flügel-Elemente (Carbon-Schwarz + weißer Akzent)
+        g.fillStyle(0x0f172a, 1);
+        g.fillRect(x - 43 * s, wingY - 8 * s * squashY, 86 * s, 7 * s * squashY);
+        g.fillStyle(COLORS.dhbwRed, 1);
+        g.fillRect(x - 43 * s, wingY + 1 * s * squashY, 86 * s, 5 * s * squashY);
+      }
+
+      drawParticles() {
+        const g = this.fxGraphics;
+        g.clear();
+
+        for (const p of this.particles) {
+          const alpha = Phaser.Math.Clamp(p.life / p.maxLife, 0, 1);
+          g.fillStyle(p.color, alpha);
+          g.fillCircle(p.x, p.y, p.size * alpha);
+        }
+      }
+
+      updateUI() {
+        const distMeters = Math.floor(this.distance);
+        this.scoreText.setText(`STRECKE: ${distMeters} m`);
+        this.ectsText.setText(`ECTS: ${this.ectsCollected}  (x${this.combo})`);
+
+        const hearts = '❤️'.repeat(Math.max(0, this.lives)) + '🖤'.repeat(Math.max(0, 3 - this.lives));
+        this.livesText.setText(`CHASSIS: ${hearts}`);
+
+        // LiDAR Ladebalken
+        const pct = Math.floor(this.lidarCharge);
+        this.lidarLabel.setText(
+          this.isAutopilot
+            ? `🤖 KI-AUTOPILOT AKTIV: ${this.autopilotTimer.toFixed(1)}s`
+            : `🤖 LiDAR KI-AUTOPILOT: ${pct}%`
+        );
+
+        this.lidarBarFill.clear();
+        this.lidarBarFill.fillStyle(this.isAutopilot ? COLORS.neonCyan : 0x0088ff, 1);
+        this.lidarBarFill.fillRoundedRect(
+          GAME_CONFIG.width - 280,
+          48,
+          (248 * pct) / 100,
+          16,
+          6
+        );
+
+        if (this.invertedControlsTimer > 0) {
+          this.statusBadgeText.setText('STATUS: ⚠️ SEGFAULT (INVERTIERT!)');
+          this.statusBadgeText.setColor('#ff2a55');
+        } else if (this.hasMateShield) {
+          this.statusBadgeText.setText('STATUS: 🧪 CLUB-MATE SCHILD AKTIV');
+          this.statusBadgeText.setColor('#80ed99');
+        } else if (this.isAutopilot) {
+          this.statusBadgeText.setText('STATUS: 🤖 AUTONOMOUS TRACKDRIVE');
+          this.statusBadgeText.setColor('#00f5d4');
+        } else {
+          this.statusBadgeText.setText('STATUS: MANUELL (DHBW-RACING)');
+          this.statusBadgeText.setColor('#94a3b8');
+        }
+      }
+
+      triggerGameOver() {
+        this.isGameOver = true;
+        soundEngine.stopMotor();
+
+        const finalDistance = Math.floor(this.distance);
+        const totalScore = finalDistance + this.ectsCollected * 15;
+
+        const prevHigh = parseInt(localStorage.getItem('dhbw_fs_highscore') || '0', 10);
+        const isNewRecord = totalScore > prevHigh;
+        if (isNewRecord) {
+          localStorage.setItem('dhbw_fs_highscore', totalScore.toString());
+        }
+
+        const prevEcts = parseInt(localStorage.getItem('dhbw_fs_total_ects') || '0', 10);
+        localStorage.setItem('dhbw_fs_total_ects', (prevEcts + this.ectsCollected).toString());
+
+        this.time.delayedCall(450, () => {
+          this.scene.start('GameOverScene', {
+            distance: finalDistance,
+            ects: this.ectsCollected,
+            totalScore: totalScore,
+            highScore: Math.max(totalScore, prevHigh),
+            isNewRecord: isNewRecord
+          });
+        });
+      }
+    }
+
+    // ============================================================================
+    // SZENE 3: GAMEOVERSCENE (Scrutineering-Auswertung & Neustart)
+    // ============================================================================
+    class GameOverScene extends Phaser.Scene {
+      constructor() {
+        super({ key: 'GameOverScene' });
+      }
+
+      init(data) {
+        this.runData = data || {
+          distance: 0,
+          ects: 0,
+          totalScore: 0,
+          highScore: 0,
+          isNewRecord: false
+        };
+      }
+
+      create() {
+        const g = this.add.graphics();
+        g.fillStyle(0x0b0e14, 0.96);
+        g.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+
+        // Rahmenkarte
+        g.fillStyle(0x131a29, 1);
+        g.lineStyle(3, COLORS.dhbwRed, 1);
+        g.fillRoundedRect(180, 68, 600, 512, 14);
+        g.strokeRoundedRect(180, 68, 600, 512, 14);
+
+        this.add.text(GAME_CONFIG.width / 2, 114, 'DNF – DID NOT FINISH!', {
+          fontSize: '40px',
+          fontWeight: '900',
+          color: '#e2001a'
+        }).setOrigin(0.5);
+
+        this.add.text(
+          GAME_CONFIG.width / 2,
+          156,
+          'Scrutineering & Prüfungsamt haben den Lauf gestoppt.',
+          {
+            fontSize: '16px',
+            color: '#94a3b8'
+          }
+        ).setOrigin(0.5);
+
+        if (this.runData.isNewRecord) {
+          this.add.text(GAME_CONFIG.width / 2, 198, '🎉 NEUER STRECKENREKORD AM HOCKENHEIMRING! 🎉', {
+            fontSize: '18px',
+            fontWeight: 'bold',
+            color: '#00f5d4'
+          }).setOrigin(0.5);
+        }
+
+        // Statistik-Übersicht
+        const stats = [
+          { label: 'Zurückgelegte Strecke:', val: `${this.runData.distance} m`, color: '#ffffff' },
+          { label: 'Gesammelte ECTS-Credits:', val: `${this.runData.ects} ECTS`, color: '#ffd166' },
+          { label: 'Gesamtpunktzahl (Strecke + ECTS):', val: `${this.runData.totalScore} Pkt.`, color: '#00f5d4' },
+          { label: 'All-Time Highscore:', val: `${this.runData.highScore} Pkt.`, color: '#e2001a' }
+        ];
+
+        stats.forEach((st, i) => {
+          const yPos = 248 + i * 42;
+          this.add.text(230, yPos, st.label, {
+            fontSize: '18px',
+            color: '#cbd5e1'
+          });
+          this.add.text(730, yPos, st.val, {
+            fontSize: '20px',
+            fontWeight: 'bold',
+            color: st.color
+          }).setOrigin(1, 0);
+        });
+
+        // Restart Button
+        const restartBtn = this.add.text(
+          GAME_CONFIG.width / 2,
+          466,
+          '🔄 NEUER RUN [LEERTASTE]',
+          {
+            fontSize: '22px',
+            fontWeight: 'bold',
+            color: '#ffffff',
+            backgroundColor: '#e2001a',
+            padding: { x: 28, y: 12 }
+          }
+        ).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        // Zurück zum Hauptmenü Button (ESC)
+        const menuBtn = this.add.text(
+          GAME_CONFIG.width / 2,
+          528,
+          '🏠 HAUPTMENÜ [ESC]',
+          {
+            fontSize: '16px',
+            fontWeight: 'bold',
+            color: '#cbd5e1',
+            backgroundColor: '#1e293b',
+            padding: { x: 22, y: 10 }
+          }
+        ).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        const restart = () => {
+          soundEngine.playPowerup();
+          this.scene.start('GameScene');
+        };
+
+        const backToMenu = () => {
+          soundEngine.playLaneSwitch();
+          this.scene.start('BootScene');
+        };
+
+        restartBtn.on('pointerdown', restart);
+        menuBtn.on('pointerdown', backToMenu);
+        this.input.keyboard.once('keydown-SPACE', restart);
+        this.input.keyboard.once('keydown-ENTER', restart);
+        this.input.keyboard.once('keydown-ESC', backToMenu);
+      }
+    }
+
+    // ============================================================================
+    // PHASER GAME INITIALISIERUNG
+    // ============================================================================
+    const config = {
+      type: Phaser.AUTO,
+      width: GAME_CONFIG.width,
+      height: GAME_CONFIG.height,
+      parent: 'game-container',
+      backgroundColor: '#0b0e14',
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+      },
+      scene: [BootScene, GameScene, GameOverScene]
+    };
+
+    const game = new Phaser.Game(config);
+  </script>
+</body>
+</html>
